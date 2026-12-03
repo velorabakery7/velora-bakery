@@ -27,12 +27,13 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
     email: "",
     address: "",
     area: "",
-    when: "",
+    date: "",
     notes: "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const zone = site.delivery.zones.find((z) => z.id === form.area);
   const deliveryFee = fulfilment === "pickup" ? 0 : zone ? zone.fee : 0;
   const total = sub + deliveryFee;
@@ -71,8 +72,8 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
           fulfilment,
           address: fulfilment === "delivery" ? form.address : "",
           area: fulfilment === "delivery" ? form.area : "",
-          date: "",
-          slot: form.when,
+          date: form.date,
+          slot: "",
           notes: form.notes,
           locale,
           items: items.map((l) => ({ id: l.item.id, qty: l.qty })),
@@ -208,15 +209,15 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
         <div className="field-grid" style={{ marginTop: "1.2rem" }}>
           <div className="field field--full">
-            <label htmlFor="when">{d.checkout.when}</label>
+            <label htmlFor="date">{d.checkout.date}</label>
             <input
-              id="when"
-              type="text"
-              value={form.when}
-              onChange={(e) => update("when", e.target.value)}
-              placeholder={d.checkout.whenPlaceholder}
+              id="date"
+              type="date"
+              min={today}
+              value={form.date}
+              onChange={(e) => update("date", e.target.value)}
             />
-            <p className="field__hint">{d.checkout.whenHint}</p>
+            <p className="field__hint">{d.checkout.dateHint}</p>
           </div>
           <div className="field field--full">
             <label htmlFor="notes">{d.checkout.notes}</label>

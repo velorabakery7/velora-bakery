@@ -107,10 +107,8 @@ export const dict = {
       area: "Area",
       areaPlaceholder: "Choose your area",
       areaFee: "Delivery fee",
-      when: "When do you need it? (optional)",
-      whenPlaceholder: "e.g. tomorrow morning, or Friday around 5pm",
-      whenHint: "We bake every day, 10:00 – 22:00. Leave it empty and we will call you to agree a time.",
-      date: "Date",
+      date: "Preferred date (optional)",
+      dateHint: "We bake every day, 10:00 – 22:00. Leave it empty and we will call you to agree a day.",
       slot: "Time",
       slots: {
         morning: "Morning (10:00 – 13:00)",
@@ -294,10 +292,8 @@ export const dict = {
       area: "المنطقة",
       areaPlaceholder: "اختاري منطقتك",
       areaFee: "رسوم التوصيل",
-      when: "محتاجاه إمتى؟ (اختياري)",
-      whenPlaceholder: "مثلاً بكرة الصبح، أو الجمعة حوالي ٥",
-      whenHint: "بنخبز كل يوم من ١٠:٠٠ لـ ١٠:٠٠. لو سيبتيها فاضية هنكلمك نتفق على الميعاد.",
-      date: "اليوم",
+      date: "اليوم اللي تحبيه (اختياري)",
+      dateHint: "بنخبز كل يوم من ١٠:٠٠ لـ ١٠:٠٠. لو سيبتيها فاضية هنكلمك نتفق على اليوم.",
       slot: "الميعاد",
       slots: {
         morning: "صباحاً (١٠:٠٠ – ١:٠٠)",
@@ -385,6 +381,16 @@ export function t(locale: Locale): Dict {
 
 export function otherLocale(locale: Locale): Locale {
   return locale === "en" ? "ar" : "en";
+}
+
+export function formatDay(iso: string, locale: Locale) {
+  const date = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
 }
 
 export function formatPrice(value: number, locale: Locale) {

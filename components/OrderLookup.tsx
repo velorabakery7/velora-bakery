@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { t, formatPrice } from "@/lib/i18n";
+import { t, formatDay, formatPrice } from "@/lib/i18n";
 import type { Locale } from "@/lib/site";
 import { site } from "@/lib/site";
 import type { Order } from "@/lib/types";
@@ -114,12 +114,10 @@ export function OrderLookup({ locale }: { locale: Locale }) {
           ) : (
             <p>{d.checkout.pickupNote}</p>
           )}
-          {order.date ? <p>{d.checkout.date}: {order.date}</p> : null}
-          {order.slot ? (
-            <p>
-              {d.checkout.when.replace(/\s*\(optional\)|\s*\(اختياري\)/g, "")}: {order.slot}
-            </p>
+          {order.date ? (
+            <p>{d.checkout.date.replace(/\s*\(optional\)|\s*\(اختياري\)/g, "")}: {formatDay(order.date, locale)}</p>
           ) : null}
+          {order.slot ? <p>{order.slot}</p> : null}
           {order.notes ? (
             <p>
               {d.checkout.notes}: {order.notes}
