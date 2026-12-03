@@ -37,3 +37,27 @@ grants at the end of that file are required or every API call returns 403.
 The old Netlify project (`velora-bakery-eg`) was deleted on 3 December 2026,
 along with `netlify.toml`. Netlify is unreachable on Egyptian ISPs and its
 free plan charged credits per deploy, so Cloudflare Pages is the only host.
+
+## Per-item stock
+
+`menu_items.stock_qty` holds the units left. `null` means unlimited (no tracking),
+`0` means sold out. The admin Menu tab has an "in stock" box next to each price;
+clearing it sets the item back to unlimited.
+
+Ordering is atomic. Two Postgres functions do the work, so two customers cannot
+take the same last unit:
+
+- `reserve_stock(p_items jsonb)` locks the tracked rows (`for update`, ordered by
+  id so concurrent orders cannot deadlock), returns
+  `{"ok": false, "id": ..., "available": n}` when a line is short, and otherwise
+  decrements every tracked line in one transaction.
+- `release_stock(p_items jsonb)` gives the units back; the API calls it when an
+  order insert fails and when an admin cancels an order.
+
+Order numbers come from `next_order_number()` and the `order_counters` table, so
+two orders placed in the same second get different numbers instead of colliding.
+
+Applying this to a fresh Supabase project means running the SQL in the SQL editor:
+the `menu_items.stock_qty` column, both stock functions, the `order_counters`
+table and `next_order_number()`, plus `grant execute` on each function to
+`service_role` and `grant select, insert, update on order_counters to service_role`.
