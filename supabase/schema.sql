@@ -90,3 +90,15 @@ on conflict (id) do update set
   name_en = excluded.name_en,
   name_ar = excluded.name_ar,
   price = excluded.price;
+
+-- ---------------------------------------------------------------------------
+-- Privileges for the server-side service role.
+-- Supabase no longer grants table privileges to service_role automatically on
+-- tables created from the SQL editor, and RLS is bypassed by that role but the
+-- grants are still required.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on public.orders to service_role;
+grant all privileges on public.menu_items to service_role;
+grant select on public.orders to authenticated;
+grant select, update on public.menu_items to anon, authenticated;
