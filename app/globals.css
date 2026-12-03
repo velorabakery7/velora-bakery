@@ -1395,11 +1395,6 @@ textarea {
   flex-wrap: wrap;
   justify-content: center;
   padding-block: 1.6rem;
-  position: sticky;
-  top: 74px;
-  z-index: 40;
-  background: rgba(250, 245, 236, 0.94);
-  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
 
