@@ -4,14 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { t, formatPrice } from "@/lib/i18n";
-import type { MenuItem } from "@/lib/menu";
+import { maxQty, type MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { site } from "@/lib/site";
 import { useCart } from "./CartProvider";
+import { useLiveMenu } from "@/lib/use-menu";
 import { Close, Minus, Plus } from "./icons";
 
 export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] }) {
   const d = t(locale);
+  const liveMenu = useLiveMenu(menu);
   const { open, setOpen, resolve, subtotal, setQty, remove, lines } = useCart();
   const pathname = usePathname();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -30,8 +32,8 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
 
   if (!open) return null;
 
-  const items = resolve(menu);
-  const sub = subtotal(menu);
+  const items = resolve(liveMenu);
+  const sub = subtotal(liveMenu);
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
 
   return (
@@ -66,7 +68,11 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
                       <Minus size={13} />
                     </button>
                     <span aria-live="polite">{qty}</span>
-                    <button onClick={() => setQty(item.id, qty + 1)} aria-label={`${d.cart.qty} +`}>
+                    <button
+                      onClick={() => setQty(item.id, qty + 1)}
+                      disabled={qty >= maxQty(item)}
+                      aria-label={`${d.cart.qty} +`}
+                    >
                       <Plus size={13} />
                     </button>
                   </div>

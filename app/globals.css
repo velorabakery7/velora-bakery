@@ -1916,3 +1916,16 @@ textarea {
 @media (max-width: 860px) {
   .mobile-cart-bar { display: inline-flex; }
 }
+
+/* Per-item stock: units-left hint on the card and the "all taken" message. */
+.product__stock {
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: #8a6f5e;
+  text-align: right;
+}
+
+.add-stepper button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

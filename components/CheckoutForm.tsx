@@ -9,6 +9,7 @@ import type { Locale } from "@/lib/site";
 import { site } from "@/lib/site";
 import { useCart } from "./CartProvider";
 import { apiUrl } from "@/lib/api";
+import { useLiveMenu } from "@/lib/use-menu";
 
 type Fulfilment = "delivery" | "pickup";
 
@@ -16,9 +17,10 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   const d = t(locale);
   const router = useRouter();
   const { resolve, subtotal, clear, ready } = useCart();
+  const liveMenu = useLiveMenu(menu);
 
-  const items = useMemo(() => resolve(menu), [resolve, menu]);
-  const sub = useMemo(() => subtotal(menu), [subtotal, menu]);
+  const items = useMemo(() => resolve(liveMenu), [resolve, liveMenu]);
+  const sub = useMemo(() => subtotal(liveMenu), [subtotal, liveMenu]);
 
   const [fulfilment, setFulfilment] = useState<Fulfilment>("delivery");
   const [form, setForm] = useState({
@@ -80,7 +82,18 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Order failed");
+      if (!res.ok) {
+        if (data?.code === "stock") {
+          const name =
+            liveMenu.find((m) => m.id === data.itemId)?.name[locale] ?? data.itemName ?? "";
+          throw new Error(
+            d.checkout.stockLimit
+              .replace("{name}", String(name))
+              .replace("{n}", String(data.available ?? 0)),
+          );
+        }
+        throw new Error(data?.error || "Order failed");
+      }
       clear();
       router.push(`/${locale}/order?no=${encodeURIComponent(data.order.orderNumber)}`);
     } catch (err) {

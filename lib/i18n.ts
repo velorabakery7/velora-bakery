@@ -77,6 +77,8 @@ export const dict = {
       oneLess: "One less",
       soldOut: "Sold out",
       bestseller: "Bestseller",
+      onlyLeft: "Only {n} left",
+      allTaken: "That is all we have today",
     },
     cart: {
       title: "Your basket",
@@ -122,6 +124,7 @@ export const dict = {
       placing: "Placing your order…",
       terms: "By placing this order you agree to be contacted on the number above to confirm.",
       emptyBasket: "Your basket is empty. Add something from the menu first.",
+      stockLimit: "Only {n} left of {name}. Please lower the quantity.",
       backToMenu: "Back to the menu",
       required: "Please fill in your name, phone number and delivery address.",
       minError: "Minimum order is",
@@ -262,6 +265,8 @@ export const dict = {
       oneLess: "أنقصي واحدة",
       soldOut: "خلص",
       bestseller: "الأكثر طلباً",
+      onlyLeft: "باقي {n} بس",
+      allTaken: "ده كل اللي عندنا النهاردة",
     },
     cart: {
       title: "سلتك",
@@ -307,6 +312,7 @@ export const dict = {
       placing: "بنسجل طلبك…",
       terms: "بتأكيد الطلب، إنتِ موافقة إننا نكلمك على الرقم اللي فوق للتأكيد.",
       emptyBasket: "سلتك فاضية. ضيفي حاجة من المنيو الأول.",
+      stockLimit: "باقي {n} بس من {name}. قللي الكمية.",
       backToMenu: "رجوع للمنيو",
       required: "محتاجين الاسم ورقم الموبايل والعنوان.",
       minError: "أقل طلب",

@@ -7,6 +7,7 @@ export type MenuRow = {
   name_en?: string | null;
   name_ar?: string | null;
   category?: string;
+  stock_qty?: number | null;
 };
 
 /**
@@ -29,6 +30,7 @@ export function applyOverrides(base: MenuItem[], rows: unknown): MenuItem[] {
       ...item,
       price: typeof row.price === "number" ? row.price : item.price,
       available: typeof row.available === "boolean" ? row.available : item.available,
+      stock: typeof row.stock_qty === "number" ? row.stock_qty : null,
       name: {
         en: row.name_en || item.name.en,
         ar: row.name_ar || item.name.ar,

@@ -11,8 +11,19 @@ export type MenuItem = {
   image: string;
   badge?: "bestseller" | "new";
   available: boolean;
+  /** Units left. null / undefined means unlimited (no stock tracking). */
+  stock?: number | null;
   sort: number;
 };
+
+export function isSoldOut(item: MenuItem): boolean {
+  if (!item.available) return true;
+  return typeof item.stock === "number" && item.stock <= 0;
+}
+
+export function maxQty(item: MenuItem): number {
+  return typeof item.stock === "number" ? item.stock : Number.POSITIVE_INFINITY;
+}
 
 export type Category = {
   id: CategoryId;

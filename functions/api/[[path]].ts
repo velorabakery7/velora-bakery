@@ -83,10 +83,11 @@ type MenuRow = {
   name_ar: string | null;
   price: number | null;
   available: boolean | null;
+  stock_qty: number | null;
 };
 
 async function menuRows(): Promise<MenuRow[]> {
-  const res = await rest("menu_items?select=id,name_en,name_ar,price,available&order=id");
+  const res = await rest("menu_items?select=id,name_en,name_ar,price,available,stock_qty&order=id");
   if (!res.ok) throw new Error(`menu read failed: ${res.status} ${await res.text()}`);
   return (await res.json()) as MenuRow[];
 }
@@ -244,30 +245,29 @@ async function notify(order: Record<string, unknown>) {
 
 /* ------------------------------- orders ------------------------------- */
 
-function todayStamp() {
-  // Order numbers follow the bakery's local day (Africa/Cairo).
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Cairo",
-    year: "2-digit",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  return parts.replace(/-/g, "");
+/** Order numbers come from a database counter, so two orders placed at the same moment never collide. */
+async function nextOrderNumber(): Promise<string> {
+  const res = await rest("rpc/next_order_number", { method: "POST", body: "{}" });
+  if (!res.ok) throw new Error(`order number failed: ${res.status} ${await res.text()}`);
+  return (await res.json()) as string;
 }
 
-async function nextOrderNumber(): Promise<string> {
-  const stamp = todayStamp();
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
-  const res = await rest(
-    `orders?select=order_number&order_number=like.VB-${stamp}-*&order=order_number.desc&limit=1`,
-  );
-  let next = 1;
-  if (res.ok) {
-    const rows = (await res.json()) as { order_number: string }[];
-    if (rows.length) next = Number(rows[0].order_number.split("-").pop()) + 1;
-  }
-  return `VB-${stamp}-${String(next).padStart(3, "0")}`;
+/** Reserves units for every tracked item, atomically, in one database call. */
+async function reserveStock(items: { id: string; qty: number }[]) {
+  const res = await rest("rpc/reserve_stock", {
+    method: "POST",
+    body: JSON.stringify({ p_items: items }),
+  });
+  if (!res.ok) throw new Error(`stock reserve failed: ${res.status} ${await res.text()}`);
+  return (await res.json()) as { ok: boolean; id?: string; available?: number };
+}
+
+async function releaseStock(items: { id: string; qty: number }[]) {
+  const res = await rest("rpc/release_stock", {
+    method: "POST",
+    body: JSON.stringify({ p_items: items }),
+  });
+  if (!res.ok) console.error("stock release failed", res.status, await res.text());
 }
 
 async function createOrder(body: Record<string, unknown>) {
@@ -307,6 +307,25 @@ async function createOrder(body: Record<string, unknown>) {
     return json({ error: `Minimum order is ${MINIMUM_ORDER} EGP.` }, 400);
   }
 
+  // Stock: one atomic database call reserves every tracked item, so two
+  // customers ordering the last unit at the same time cannot both win.
+  const stockLine = items.map((i) => ({ id: i.id, qty: i.qty }));
+  const reserved = await reserveStock(stockLine);
+  if (!reserved.ok) {
+    const short = items.find((i) => i.id === reserved.id);
+    const available = Math.max(0, Number(reserved.available ?? 0));
+    return json(
+      {
+        error: `Only ${available} left of ${short?.name.en ?? reserved.id}.`,
+        code: "stock",
+        itemId: reserved.id,
+        itemName: short?.name.en ?? reserved.id,
+        available,
+      },
+      409,
+    );
+  }
+
   const order = {
     order_number: await nextOrderNumber(),
     status: "new",
@@ -331,7 +350,10 @@ async function createOrder(body: Record<string, unknown>) {
     headers: { Prefer: "return=representation" },
     body: JSON.stringify(order),
   });
-  if (!res.ok) throw new Error(`insert failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    await releaseStock(stockLine);
+    throw new Error(`insert failed: ${res.status} ${await res.text()}`);
+  }
   const [saved] = (await res.json()) as Record<string, unknown>[];
 
   await notify(saved);
@@ -427,6 +449,15 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         patch.price = Math.round(price);
       }
       if (body.available !== undefined) patch.available = Boolean(body.available);
+      if (body.stock_qty !== undefined) {
+        if (body.stock_qty === null || body.stock_qty === "") {
+          patch.stock_qty = null;
+        } else {
+          const qty = Number(body.stock_qty);
+          if (!Number.isFinite(qty) || qty < 0) return json({ error: "Invalid quantity" }, 400);
+          patch.stock_qty = Math.round(qty);
+        }
+      }
       if (typeof body.name_en === "string" && body.name_en.trim()) patch.name_en = body.name_en.trim();
       if (typeof body.name_ar === "string" && body.name_ar.trim()) patch.name_ar = body.name_ar.trim();
 
@@ -470,11 +501,25 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         const body = (await req.json().catch(() => ({}))) as { status?: string };
         const status = String(body.status ?? "");
         if (!STATUSES.includes(status)) return json({ error: "Unknown status" }, 400);
+
+        const before = await rest(
+          `orders?select=status,items&order_number=eq.${encodeURIComponent(number)}&limit=1`,
+        );
+        const rows = before.ok ? ((await before.json()) as Record<string, unknown>[]) : [];
+        const previous = rows.length ? String(rows[0].status ?? "") : "";
+
         const res = await rest(`orders?order_number=eq.${encodeURIComponent(number)}`, {
           method: "PATCH",
           body: JSON.stringify({ status }),
         });
         if (!res.ok) throw new Error(`status update failed: ${res.status} ${await res.text()}`);
+
+        // Cancelling an order gives its units back to the shelf, once.
+        if (status === "cancelled" && previous && previous !== "cancelled") {
+          const items = (rows[0].items as { id: string; qty: number }[] | undefined) ?? [];
+          await releaseStock(items.map((i) => ({ id: i.id, qty: Number(i.qty) || 0 })));
+        }
+
         return json({ ok: true, status });
       }
     }

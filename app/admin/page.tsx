@@ -96,7 +96,10 @@ export default function AdminPage() {
     setSaving(null);
   }
 
-  async function saveItem(item: MenuItem, patch: { price?: number; available?: boolean }) {
+  async function saveItem(
+    item: MenuItem,
+    patch: { price?: number; available?: boolean; stock_qty?: number | null },
+  ) {
     setSaving(item.id);
     const res = await fetch(apiUrl("/api/menu"), {
       method: "PATCH",
@@ -341,11 +344,35 @@ export default function AdminPage() {
                     type="number"
                     min={0}
                     defaultValue={item.price}
+                    title="Price (EGP)"
                     onBlur={(e) => {
                       const price = Number(e.target.value);
                       if (Number.isFinite(price) && price !== item.price) void saveItem(item, { price });
                     }}
                   />
+                  <label
+                    style={{ display: "flex", gap: "0.35rem", alignItems: "center", fontSize: "0.78rem" }}
+                  >
+                    <input
+                      className="input-sm"
+                      style={{ width: "5.2rem" }}
+                      type="number"
+                      min={0}
+                      placeholder="∞"
+                      title="Units in stock. Leave empty for unlimited."
+                      defaultValue={typeof item.stock === "number" ? item.stock : ""}
+                      onBlur={(e) => {
+                        const raw = e.target.value.trim();
+                        const next = raw === "" ? null : Math.round(Number(raw));
+                        if (next === null || Number.isFinite(next)) {
+                          const current = typeof item.stock === "number" ? item.stock : null;
+                          const safe = next === null ? null : Math.max(0, next);
+                          if (safe !== current) void saveItem(item, { stock_qty: safe });
+                        }
+                      }}
+                    />
+                    <span style={{ color: "#7b6a63" }}>in stock</span>
+                  </label>
                   <label
                     style={{
                       display: "flex",
