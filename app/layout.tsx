@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   },
 };
 
+const FONT_HREF =
+  "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=Jost:wght@200;300;400;500&family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@200;300;400;500&display=swap";
+
 export const viewport: Viewport = {
   themeColor: "#4a1220",
   width: "device-width",
@@ -33,13 +36,17 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" style={{ backgroundColor: "#faf5ec", colorScheme: "light" }}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,400&family=Jost:wght@200;300;400;500&family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@200;300;400;500&display=swap"
-          rel="stylesheet"
+        <link rel="preload" as="style" href={FONT_HREF} />
+        <link id="velora-fonts" rel="stylesheet" href={FONT_HREF} media="print" />
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){var l=document.getElementById('velora-fonts');if(!l)return;var on=function(){l.media='all'};l.addEventListener('load',on);setTimeout(on,1500);})();",
+          }}
         />
       </head>
       <body>{children}</body>
