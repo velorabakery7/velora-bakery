@@ -190,7 +190,14 @@ function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "cu
 }
 
 async function sendEmail(to: string, subject: string, html: string) {
-  if (!CFG.RESEND_API_KEY || !to) return;
+  if (!CFG.RESEND_API_KEY) {
+    console.warn("resend skipped: RESEND_API_KEY not set");
+    return;
+  }
+  if (!to) {
+    console.warn("resend skipped: no recipient");
+    return;
+  }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -204,7 +211,12 @@ async function sendEmail(to: string, subject: string, html: string) {
       html,
     }),
   });
-  if (!res.ok) console.error("resend failed", res.status, await res.text());
+  if (!res.ok) {
+    console.error("resend failed", res.status, await res.text());
+    return;
+  }
+  const sent = (await res.json().catch(() => ({}))) as { id?: string };
+  console.log("resend ok", sent.id ?? "(no id)", "to", to);
 }
 
 async function notify(order: Record<string, unknown>) {
