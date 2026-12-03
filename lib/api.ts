@@ -1,10 +1,9 @@
 /**
  * Where the JSON API lives.
  *
- * On a server host (Netlify) this is empty and the Next.js route handlers under
- * /api answer. On a static host (Cloudflare Pages) it points at the Supabase
- * edge function that implements the same endpoints, set through
- * NEXT_PUBLIC_API_BASE at build time.
+ * Left empty by default: on both hosts the API answers at /api on the same
+ * origin (Next.js route handlers on Netlify, the Pages Function on Cloudflare).
+ * Set NEXT_PUBLIC_API_BASE only to point the site at an API on another host.
  */
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/+$/, "");
 

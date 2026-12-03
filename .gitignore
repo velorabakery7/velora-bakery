@@ -9,3 +9,4 @@ data/menu-overrides.json
 
 out
 .vercel
+.dev.vars

@@ -5,7 +5,8 @@
  * app/api only exist on the server host (Netlify), so they are parked outside
  * the app directory for the duration of this build and put back afterwards.
  * Orders, menu edits and admin auth on the static host are served by the
- * Supabase edge function named in NEXT_PUBLIC_API_BASE.
+ * Cloudflare Pages Function in functions/api (same origin, /api/*), which talks
+ * to Supabase.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, renameSync } from "node:fs";

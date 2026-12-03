@@ -1,20 +1,35 @@
-// Velora Bakery API — Supabase Edge Function (Deno).
+// Velora Bakery API — Cloudflare Pages Function.
 //
-// Same endpoints the Next.js route handlers expose, so the static site on
-// Cloudflare Pages can talk to the same database:
+// Served at /api/* on the same origin as the static site, so the browser needs
+// no CORS and no separate API host:
 //
-//   GET    /menu                 menu rows (price + availability overrides)
-//   POST   /orders               create an order (totals recomputed here)
-//   GET    /orders/<number>      one order, public fields only
-//   GET    /orders               admin: all orders
-//   PATCH  /orders/<number>      admin: change status
-//   PATCH  /menu                 admin: change price / availability / names
-//   POST   /admin/login          { password } -> { token }
-//   POST   /admin/logout         no-op, the client drops the token
+//   GET    /api/menu                 menu rows (price + availability overrides)
+//   POST   /api/orders               create an order (totals recomputed here)
+//   GET    /api/orders/<number>      one order, public fields only
+//   GET    /api/orders               admin: all orders
+//   PATCH  /api/orders/<number>      admin: change status
+//   PATCH  /api/menu                 admin: change price / availability / names
+//   POST   /api/admin/login          { password } -> { token }
+//   POST   /api/admin/logout         no-op, the client drops the token
 //
-// Secrets: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected by Supabase.
-// ADMIN_PASSWORD and ADMIN_SESSION_SECRET are set with `supabase secrets set`.
-// RESEND_API_KEY (optional) turns on order emails.
+// Secrets (Pages project -> Settings -> Environment variables):
+// SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ADMIN_PASSWORD,
+// ADMIN_SESSION_SECRET, RESEND_API_KEY, ORDER_EMAIL_TO, ORDER_EMAIL_FROM.
+// The database is Supabase (PostgREST) with the service role key.
+
+type Env = {
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  ADMIN_PASSWORD?: string;
+  ADMIN_SESSION_SECRET?: string;
+  RESEND_API_KEY?: string;
+  ORDER_EMAIL_TO?: string;
+  ORDER_EMAIL_FROM?: string;
+};
+
+// Filled at the start of each request from context.env. Every request in an
+// isolate carries the same project env, so a single holder is safe here.
+let CFG: Env = {};
 
 const ZONES: Record<string, number> = {
   smouha: 20,
@@ -34,13 +49,6 @@ const STATUSES = [
   "cancelled",
 ];
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const ADMIN_PASSWORD = Deno.env.get("ADMIN_PASSWORD") ?? "velora-admin";
-const SESSION_SECRET = Deno.env.get("ADMIN_SESSION_SECRET") ?? ADMIN_PASSWORD;
-const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
-const ORDER_EMAIL_TO = Deno.env.get("ORDER_EMAIL_TO") ?? "";
-const ORDER_EMAIL_FROM = Deno.env.get("ORDER_EMAIL_FROM") ?? "Velora Bakery <onboarding@resend.dev>";
 
 const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -58,11 +66,11 @@ function json(body: unknown, status = 200) {
 /* ------------------------------ database ------------------------------ */
 
 function rest(path: string, init: RequestInit = {}) {
-  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+  return fetch(`${CFG.SUPABASE_URL ?? ""}/rest/v1/${path}`, {
     ...init,
     headers: {
-      apikey: SERVICE_KEY,
-      Authorization: `Bearer ${SERVICE_KEY}`,
+      apikey: CFG.SUPABASE_SERVICE_ROLE_KEY ?? "",
+      Authorization: `Bearer ${CFG.SUPABASE_SERVICE_ROLE_KEY ?? ""}`,
       "Content-Type": "application/json",
       ...(init.headers ?? {}),
     },
@@ -85,6 +93,14 @@ async function menuRows(): Promise<MenuRow[]> {
 
 /* ------------------------------- tokens ------------------------------- */
 
+function adminPassword(): string {
+  return CFG.ADMIN_PASSWORD ?? "velora-admin";
+}
+
+function sessionSecret(): string {
+  return CFG.ADMIN_SESSION_SECRET ?? adminPassword();
+}
+
 function b64url(bytes: Uint8Array): string {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -94,7 +110,7 @@ function b64url(bytes: Uint8Array): string {
 async function sign(payload: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(SESSION_SECRET),
+    new TextEncoder().encode(sessionSecret()),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
@@ -174,23 +190,29 @@ function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "cu
 }
 
 async function sendEmail(to: string, subject: string, html: string) {
-  if (!RESEND_API_KEY || !to) return;
+  if (!CFG.RESEND_API_KEY || !to) return;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
+      Authorization: `Bearer ${CFG.RESEND_API_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ from: ORDER_EMAIL_FROM, to: [to], subject, html }),
+    body: JSON.stringify({
+      from: CFG.ORDER_EMAIL_FROM ?? "Velora Bakery <onboarding@resend.dev>",
+      to: [to],
+      subject,
+      html,
+    }),
   });
   if (!res.ok) console.error("resend failed", res.status, await res.text());
 }
 
 async function notify(order: Record<string, unknown>) {
   try {
-    if (ORDER_EMAIL_TO) {
+    const to = CFG.ORDER_EMAIL_TO ?? "";
+    if (to) {
       await sendEmail(
-        ORDER_EMAIL_TO,
+        to,
         `New Velora order ${order.order_number} — ${money(Number(order.total))}`,
         orderEmailHtml(order, "bakery"),
       );
@@ -354,12 +376,15 @@ function rowToOrder(row: Record<string, unknown>) {
 
 /* -------------------------------- router ------------------------------- */
 
-Deno.serve(async (req) => {
+type PagesContext<E> = { request: Request; env: E };
+
+export const onRequest = async (context: PagesContext<Env>): Promise<Response> => {
+  CFG = context.env ?? {};
+  const req = context.request;
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
 
   const url = new URL(req.url);
-  const marker = url.pathname.indexOf("/velora-api");
-  const path = marker >= 0 ? url.pathname.slice(marker + "/velora-api".length) : url.pathname;
+  const path = url.pathname.replace(/^\/api/, "");
   const segments = path.split("/").filter(Boolean);
 
   try {
@@ -367,7 +392,7 @@ Deno.serve(async (req) => {
     if (segments[0] === "admin" && segments[1] === "login" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       const password = String((body as { password?: string }).password ?? "");
-      if (!password || password !== ADMIN_PASSWORD) return json({ error: "Wrong password" }, 401);
+      if (!password || password !== adminPassword()) return json({ error: "Wrong password" }, 401);
       return json({ ok: true, token: await createToken() });
     }
 
@@ -447,4 +472,4 @@ Deno.serve(async (req) => {
     console.error("velora-api error", err);
     return json({ error: "Something went wrong. Please try again." }, 500);
   }
-});
+};
