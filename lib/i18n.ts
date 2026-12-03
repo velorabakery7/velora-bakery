@@ -105,6 +105,7 @@ export const dict = {
       address: "Delivery address",
       area: "Area",
       areaPlaceholder: "Choose your area",
+      areaFee: "Delivery fee",
       date: "Date",
       slot: "Time",
       slots: {
@@ -122,7 +123,7 @@ export const dict = {
       backToMenu: "Back to the menu",
       required: "Please fill in your name, phone number and delivery address.",
       minError: "Minimum order is",
-      feeNote: "Delivery is free over",
+      feeNote: "Delivery fee depends on your area",
       pickupNote: "Pickup from The Courtyard, Sidi Gaber.",
     },
     confirm: {
@@ -287,6 +288,7 @@ export const dict = {
       address: "عنوان التوصيل",
       area: "المنطقة",
       areaPlaceholder: "اختاري منطقتك",
+      areaFee: "رسوم التوصيل",
       date: "اليوم",
       slot: "الميعاد",
       slots: {
@@ -304,7 +306,7 @@ export const dict = {
       backToMenu: "رجوع للمنيو",
       required: "محتاجين الاسم ورقم الموبايل والعنوان.",
       minError: "أقل طلب",
-      feeNote: "التوصيل مجاني فوق",
+      feeNote: "رسوم التوصيل حسب المنطقة",
       pickupNote: "الاستلام من الكورت يارد، سيدي جابر.",
     },
     confirm: {

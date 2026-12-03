@@ -89,15 +89,14 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
               <div className="totals__row">
                 <span>{d.cart.delivery}</span>
                 <span>
-                  {sub >= site.delivery.freeOver
-                    ? d.cart.free
-                    : formatPrice(site.delivery.fee, locale)}
+                  {locale === "ar" ? "من " : "from "}
+                  {formatPrice(Math.min(...site.delivery.zones.map((z) => z.fee)), locale)}
                 </span>
               </div>
               <div className="totals__row totals__row--total">
                 <span>{d.cart.total}</span>
                 <span>
-                  {formatPrice(sub + (sub >= site.delivery.freeOver ? 0 : site.delivery.fee), locale)}
+                  {formatPrice(sub, locale)}
                 </span>
               </div>
             </div>
@@ -116,7 +115,7 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
               {d.cart.checkout}
             </Link>
             <p style={{ fontSize: "0.72rem", color: "var(--muted)", textAlign: "center" }}>
-              {d.checkout.feeNote} {formatPrice(site.delivery.freeOver, locale)}
+              {d.checkout.feeNote}
             </p>
           </div>
         )}

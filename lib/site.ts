@@ -17,35 +17,31 @@ export const site = {
     line2: { en: "Alexandria, Egypt", ar: "الإسكندرية، مصر" },
     mapUrl: "https://maps.google.com/?q=Smouha+Alexandria+Egypt",
   },
-  // PLACEHOLDER: leave empty to hide the WhatsApp buttons until a number is supplied.
+  // Left empty on purpose: the client has no social accounts and no confirmation
+  // number yet. Fill these in and the links/rows appear by themselves.
   whatsapp: "",
   phone: "",
   email: "",
   instagram: "",
   facebook: "",
   hours: {
-    en: [
-      { days: "Saturday – Thursday", time: "8:00 AM – 10:00 PM" },
-      { days: "Friday", time: "1:00 PM – 10:00 PM" },
-    ],
-    ar: [
-      { days: "السبت – الخميس", time: "٨:٠٠ ص – ١٠:٠٠ م" },
-      { days: "الجمعة", time: "١:٠٠ م – ١٠:٠٠ م" },
-    ],
+    en: [{ days: "Every day", time: "10:00 AM – 10:00 PM" }],
+    ar: [{ days: "كل يوم", time: "١٠:٠٠ ص – ١٠:٠٠ م" }],
   },
-  // Ordering rules. PLACEHOLDER values: confirm with the bakery.
+  // Delivery zones and fees, confirmed by the client on 3 Dec 2026.
+  // The delivery fee is set by the customer's area; add or edit a zone here.
   delivery: {
-    fee: 30,
-    freeOver: 400,
-    minimumOrder: 150,
-    areas: {
-      en: ["Sidi Gaber", "Smouha", "Sporting", "Cleopatra", "Stanley", "Gleem"],
-      ar: ["سيدي جابر", "سموحة", "سبورتنج", "كليوباترا", "ستانلي", "جليم"],
-    },
+    minimumOrder: 100,
     leadTimeHours: 24,
+    zones: [
+      { id: "smouha", name: { en: "Smouha", ar: "سموحة" }, fee: 20 },
+      { id: "sidi-gaber", name: { en: "Sidi Gaber", ar: "سيدي جابر" }, fee: 30 },
+      { id: "san-stefano", name: { en: "San Stefano", ar: "سان ستيفانو" }, fee: 50 },
+      { id: "montaza", name: { en: "Montaza", ar: "المنتزه" }, fee: 60 },
+    ],
   },
   pickup: {
-    slot: { en: "Pickup from the bakery in Smouha, 10:00 AM – 9:00 PM", ar: "الاستلام من المخبز في سموحة، ١٠:٠٠ ص – ٩:٠٠ م" },
+    slot: { en: "Pickup from the bakery in Smouha, 10:00 AM – 10:00 PM", ar: "الاستلام من المخبز في سموحة، ١٠:٠٠ ص – ١٠:٠٠ م" },
   },
   currency: "EGP",
   /**

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { isLocale, t } from "@/lib/i18n";
+import { isLocale, t, formatPrice } from "@/lib/i18n";
 import { site } from "@/lib/site";
 
 export async function generateMetadata({
@@ -55,9 +55,15 @@ export default async function VisitPage({ params }: { params: Promise<{ locale: 
             </div>
             <div className="visit-row">
               <h3>{d.checkout.delivery} &amp; {d.checkout.pickup}</h3>
-              <p style={{ color: "var(--muted)", fontSize: "0.92rem" }}>
-                {d.checkout.feeNote} {site.delivery.freeOver} {d.common.egp} · {d.checkout.pickupNote}
-              </p>
+              <ul>
+                {site.delivery.zones.map((z) => (
+                  <li key={z.id}>
+                    <strong>{z.name[locale]}</strong>
+                    <span>{formatPrice(z.fee, locale)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p style={{ color: "var(--muted)", fontSize: "0.92rem" }}>{d.checkout.pickupNote}</p>
             </div>
             <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
               <a

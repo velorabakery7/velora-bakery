@@ -39,8 +39,14 @@ export async function POST(request: Request) {
     }
 
     const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const deliveryFee =
-      fulfilment === "pickup" ? 0 : subtotal >= site.delivery.freeOver ? 0 : site.delivery.fee;
+    const areaName = String(body?.area ?? "").trim();
+    const zone = site.delivery.zones.find(
+      (z) => z.name.en === areaName || z.name.ar === areaName || z.id === areaName,
+    );
+    if (fulfilment === "delivery" && !zone) {
+      return NextResponse.json({ error: "Please choose your delivery area." }, { status: 400 });
+    }
+    const deliveryFee = fulfilment === "pickup" ? 0 : (zone?.fee ?? 0);
 
     if (subtotal < site.delivery.minimumOrder) {
       return NextResponse.json(
@@ -59,7 +65,7 @@ export async function POST(request: Request) {
       email: String(body?.email ?? "").trim() || undefined,
       fulfilment,
       address: String(body?.address ?? "").trim() || undefined,
-      area: String(body?.area ?? "").trim() || undefined,
+      area: areaName || undefined,
       date: String(body?.date ?? "").trim() || undefined,
       slot: String(body?.slot ?? "").trim() || undefined,
       notes: String(body?.notes ?? "").trim() || undefined,
