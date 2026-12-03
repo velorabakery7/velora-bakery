@@ -114,10 +114,10 @@ export function OrderLookup({ locale }: { locale: Locale }) {
           ) : (
             <p>{d.checkout.pickupNote}</p>
           )}
-          {order.date ? (
+          {order.date ? <p>{d.checkout.date}: {order.date}</p> : null}
+          {order.slot ? (
             <p>
-              {d.checkout.date}: {order.date} · {d.checkout.slot}:{" "}
-              {d.checkout.slots[order.slot as "morning" | "afternoon" | "evening"] ?? order.slot}
+              {d.checkout.when.replace(/\s*\(optional\)|\s*\(اختياري\)/g, "")}: {order.slot}
             </p>
           ) : null}
           {order.notes ? (

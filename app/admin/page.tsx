@@ -263,11 +263,11 @@ export default function AdminPage() {
                         ) : (
                           "Collect from the bakery"
                         )}
-                        {order.date ? (
+                        {order.slot || order.date ? (
                           <>
                             <br />
                             <span style={{ color: "#7b6a63", fontSize: "0.8rem" }}>
-                              {order.date} · {order.slot}
+                              {[order.date, order.slot].filter(Boolean).join(" · ")}
                             </span>
                           </>
                         ) : null}

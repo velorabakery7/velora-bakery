@@ -39,6 +39,7 @@ export type Order = {
   area?: string;
   date?: string;
   slot?: string;
+  when?: string;
   notes?: string;
   items: OrderItem[];
   subtotal: number;

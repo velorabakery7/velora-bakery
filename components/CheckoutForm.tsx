@@ -27,8 +27,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
     email: "",
     address: "",
     area: "",
-    date: "",
-    slot: "morning",
+    when: "",
     notes: "",
   });
   const [error, setError] = useState("");
@@ -38,12 +37,6 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   const deliveryFee = fulfilment === "pickup" ? 0 : zone ? zone.fee : 0;
   const total = sub + deliveryFee;
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
-
-  const minDate = useMemo(() => {
-    const d2 = new Date();
-    d2.setDate(d2.getDate() + 1);
-    return d2.toISOString().slice(0, 10);
-  }, []);
 
   function update(key: keyof typeof form, value: string) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -78,8 +71,8 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
           fulfilment,
           address: fulfilment === "delivery" ? form.address : "",
           area: fulfilment === "delivery" ? form.area : "",
-          date: form.date,
-          slot: form.slot,
+          date: "",
+          slot: form.when,
           notes: form.notes,
           locale,
           items: items.map((l) => ({ id: l.item.id, qty: l.qty })),
@@ -214,23 +207,16 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         )}
 
         <div className="field-grid" style={{ marginTop: "1.2rem" }}>
-          <div className="field">
-            <label htmlFor="date">{d.checkout.date}</label>
+          <div className="field field--full">
+            <label htmlFor="when">{d.checkout.when}</label>
             <input
-              id="date"
-              type="date"
-              min={minDate}
-              value={form.date}
-              onChange={(e) => update("date", e.target.value)}
+              id="when"
+              type="text"
+              value={form.when}
+              onChange={(e) => update("when", e.target.value)}
+              placeholder={d.checkout.whenPlaceholder}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="slot">{d.checkout.slot}</label>
-            <select id="slot" value={form.slot} onChange={(e) => update("slot", e.target.value)}>
-              <option value="morning">{d.checkout.slots.morning}</option>
-              <option value="afternoon">{d.checkout.slots.afternoon}</option>
-              <option value="evening">{d.checkout.slots.evening}</option>
-            </select>
+            <p className="field__hint">{d.checkout.whenHint}</p>
           </div>
           <div className="field field--full">
             <label htmlFor="notes">{d.checkout.notes}</label>

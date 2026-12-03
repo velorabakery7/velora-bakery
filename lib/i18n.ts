@@ -107,6 +107,9 @@ export const dict = {
       area: "Area",
       areaPlaceholder: "Choose your area",
       areaFee: "Delivery fee",
+      when: "When do you need it? (optional)",
+      whenPlaceholder: "e.g. tomorrow morning, or Friday around 5pm",
+      whenHint: "We bake every day, 10:00 – 22:00. Leave it empty and we will call you to agree a time.",
       date: "Date",
       slot: "Time",
       slots: {
@@ -291,6 +294,9 @@ export const dict = {
       area: "المنطقة",
       areaPlaceholder: "اختاري منطقتك",
       areaFee: "رسوم التوصيل",
+      when: "محتاجاه إمتى؟ (اختياري)",
+      whenPlaceholder: "مثلاً بكرة الصبح، أو الجمعة حوالي ٥",
+      whenHint: "بنخبز كل يوم من ١٠:٠٠ لـ ١٠:٠٠. لو سيبتيها فاضية هنكلمك نتفق على الميعاد.",
       date: "اليوم",
       slot: "الميعاد",
       slots: {
