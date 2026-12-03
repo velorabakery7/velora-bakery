@@ -1,0 +1,450 @@
+// Velora Bakery API — Supabase Edge Function (Deno).
+//
+// Same endpoints the Next.js route handlers expose, so the static site on
+// Cloudflare Pages can talk to the same database:
+//
+//   GET    /menu                 menu rows (price + availability overrides)
+//   POST   /orders               create an order (totals recomputed here)
+//   GET    /orders/<number>      one order, public fields only
+//   GET    /orders               admin: all orders
+//   PATCH  /orders/<number>      admin: change status
+//   PATCH  /menu                 admin: change price / availability / names
+//   POST   /admin/login          { password } -> { token }
+//   POST   /admin/logout         no-op, the client drops the token
+//
+// Secrets: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected by Supabase.
+// ADMIN_PASSWORD and ADMIN_SESSION_SECRET are set with `supabase secrets set`.
+// RESEND_API_KEY (optional) turns on order emails.
+
+const ZONES: Record<string, number> = {
+  smouha: 20,
+  "sidi-gaber": 30,
+  "san-stefano": 50,
+  montaza: 60,
+};
+
+const MINIMUM_ORDER = 100;
+const STATUSES = [
+  "new",
+  "confirmed",
+  "preparing",
+  "ready",
+  "out_for_delivery",
+  "completed",
+  "cancelled",
+];
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const ADMIN_PASSWORD = Deno.env.get("ADMIN_PASSWORD") ?? "velora-admin";
+const SESSION_SECRET = Deno.env.get("ADMIN_SESSION_SECRET") ?? ADMIN_PASSWORD;
+const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
+const ORDER_EMAIL_TO = Deno.env.get("ORDER_EMAIL_TO") ?? "";
+const ORDER_EMAIL_FROM = Deno.env.get("ORDER_EMAIL_FROM") ?? "Velora Bakery <onboarding@resend.dev>";
+
+const CORS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json" },
+  });
+}
+
+/* ------------------------------ database ------------------------------ */
+
+function rest(path: string, init: RequestInit = {}) {
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+}
+
+type MenuRow = {
+  id: string;
+  name_en: string | null;
+  name_ar: string | null;
+  price: number | null;
+  available: boolean | null;
+};
+
+async function menuRows(): Promise<MenuRow[]> {
+  const res = await rest("menu_items?select=id,name_en,name_ar,price,available&order=id");
+  if (!res.ok) throw new Error(`menu read failed: ${res.status} ${await res.text()}`);
+  return (await res.json()) as MenuRow[];
+}
+
+/* ------------------------------- tokens ------------------------------- */
+
+function b64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function sign(payload: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(SESSION_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return b64url(new Uint8Array(sig));
+}
+
+async function createToken(hours = 12): Promise<string> {
+  const expires = String(Date.now() + hours * 3600_000);
+  return `${expires}.${await sign(expires)}`;
+}
+
+async function verifyToken(token: string | null): Promise<boolean> {
+  if (!token) return false;
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return false;
+  const expected = await sign(payload);
+  if (expected.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
+  if (diff !== 0) return false;
+  return Number(payload) > Date.now();
+}
+
+async function isAdmin(req: Request): Promise<boolean> {
+  const auth = req.headers.get("authorization") ?? "";
+  if (auth.toLowerCase().startsWith("bearer ")) return await verifyToken(auth.slice(7).trim());
+  return false;
+}
+
+/* ------------------------------- emails ------------------------------- */
+
+function money(n: number) {
+  return `${n} EGP`;
+}
+
+function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "customer") {
+  const items = (order.items as { name: { en: string }; qty: number; price: number }[]) ?? [];
+  const rows = items
+    .map(
+      (i) =>
+        `<tr><td style="padding:4px 12px 4px 0">${i.qty} × ${i.name.en}</td><td style="padding:4px 0">${money(
+          i.qty * i.price,
+        )}</td></tr>`,
+    )
+    .join("");
+  const heading =
+    audience === "bakery"
+      ? `New order ${order.order_number}`
+      : `Thank you — your Velora order ${order.order_number}`;
+  const intro =
+    audience === "bakery"
+      ? "A new order just came in from the website."
+      : "We have your order and the bakery will be in touch on the number you gave us.";
+
+  return `<div style="font-family:Helvetica,Arial,sans-serif;color:#2a1a1d;line-height:1.6">
+  <h2 style="color:#4a1220;font-family:Georgia,serif;margin:0 0 8px">${heading}</h2>
+  <p style="margin:0 0 16px">${intro}</p>
+  <table style="border-collapse:collapse;margin:0 0 16px">${rows}
+    <tr><td style="padding:6px 12px 0 0">Subtotal</td><td style="padding:6px 0 0">${money(
+      Number(order.subtotal),
+    )}</td></tr>
+    <tr><td style="padding:2px 12px 0 0">Delivery</td><td style="padding:2px 0 0">${
+      Number(order.delivery_fee) === 0 ? "Free" : money(Number(order.delivery_fee))
+    }</td></tr>
+    <tr><td style="padding:6px 12px 0 0;font-weight:bold">Total</td><td style="padding:6px 0 0;font-weight:bold">${money(
+      Number(order.total),
+    )}</td></tr>
+  </table>
+  <p style="margin:0 0 4px"><strong>${order.customer_name}</strong> · ${order.phone}</p>
+  <p style="margin:0 0 4px">${
+    order.fulfilment === "delivery" ? `Delivery to: ${order.address ?? ""}` : "Pickup from the bakery"
+  }</p>
+  ${order.notes ? `<p style="margin:0 0 4px">Notes: ${order.notes}</p>` : ""}
+</div>`;
+}
+
+async function sendEmail(to: string, subject: string, html: string) {
+  if (!RESEND_API_KEY || !to) return;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from: ORDER_EMAIL_FROM, to: [to], subject, html }),
+  });
+  if (!res.ok) console.error("resend failed", res.status, await res.text());
+}
+
+async function notify(order: Record<string, unknown>) {
+  try {
+    if (ORDER_EMAIL_TO) {
+      await sendEmail(
+        ORDER_EMAIL_TO,
+        `New Velora order ${order.order_number} — ${money(Number(order.total))}`,
+        orderEmailHtml(order, "bakery"),
+      );
+    }
+    const customer = String(order.email ?? "").trim();
+    if (customer) {
+      await sendEmail(
+        customer,
+        `Your Velora Bakery order ${order.order_number}`,
+        orderEmailHtml(order, "customer"),
+      );
+    }
+  } catch (err) {
+    console.error("email step failed", err);
+  }
+}
+
+/* ------------------------------- orders ------------------------------- */
+
+function todayStamp() {
+  // Order numbers follow the bakery's local day (Africa/Cairo).
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo",
+    year: "2-digit",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  return parts.replace(/-/g, "");
+}
+
+async function nextOrderNumber(): Promise<string> {
+  const stamp = todayStamp();
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const res = await rest(
+    `orders?select=order_number&order_number=like.VB-${stamp}-*&order=order_number.desc&limit=1`,
+  );
+  let next = 1;
+  if (res.ok) {
+    const rows = (await res.json()) as { order_number: string }[];
+    if (rows.length) next = Number(rows[0].order_number.split("-").pop()) + 1;
+  }
+  return `VB-${stamp}-${String(next).padStart(3, "0")}`;
+}
+
+async function createOrder(body: Record<string, unknown>) {
+  const rows = await menuRows();
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const incoming = Array.isArray(body.items) ? (body.items as { id?: string; qty?: number }[]) : [];
+  const items = [];
+  for (const raw of incoming) {
+    const row = raw?.id ? byId.get(raw.id) : undefined;
+    if (!row || row.available === false) continue;
+    const qty = Math.max(1, Math.min(99, Number(raw?.qty) || 0));
+    items.push({
+      id: row.id,
+      name: { en: row.name_en ?? row.id, ar: row.name_ar ?? row.name_en ?? row.id },
+      price: Number(row.price ?? 0),
+      qty,
+    });
+  }
+  if (!items.length) return json({ error: "Your basket is empty." }, 400);
+
+  const customerName = String(body.customerName ?? "").trim();
+  const phone = String(body.phone ?? "").trim();
+  const fulfilment = body.fulfilment === "pickup" ? "pickup" : "delivery";
+  if (!customerName || !phone) return json({ error: "Name and phone are required." }, 400);
+  if (fulfilment === "delivery" && !String(body.address ?? "").trim()) {
+    return json({ error: "Delivery address is required." }, 400);
+  }
+
+  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
+  const area = String(body.area ?? "").trim();
+  const fee = fulfilment === "pickup" ? 0 : ZONES[area];
+  if (fulfilment === "delivery" && fee === undefined) {
+    return json({ error: "Please choose your delivery area." }, 400);
+  }
+  if (subtotal < MINIMUM_ORDER) {
+    return json({ error: `Minimum order is ${MINIMUM_ORDER} EGP.` }, 400);
+  }
+
+  const order = {
+    order_number: await nextOrderNumber(),
+    status: "new",
+    customer_name: customerName,
+    phone,
+    email: String(body.email ?? "").trim() || null,
+    fulfilment,
+    address: String(body.address ?? "").trim() || null,
+    area: area || null,
+    delivery_date: String(body.date ?? "").trim() || null,
+    delivery_slot: String(body.slot ?? "").trim() || null,
+    notes: String(body.notes ?? "").trim() || null,
+    items,
+    subtotal,
+    delivery_fee: fee ?? 0,
+    total: subtotal + (fee ?? 0),
+    locale: body.locale === "ar" ? "ar" : "en",
+  };
+
+  const res = await rest("orders", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify(order),
+  });
+  if (!res.ok) throw new Error(`insert failed: ${res.status} ${await res.text()}`);
+  const [saved] = (await res.json()) as Record<string, unknown>[];
+
+  await notify(saved);
+
+  return json(
+    {
+      order: {
+        id: saved.id,
+        orderNumber: saved.order_number,
+        createdAt: saved.created_at,
+        status: saved.status,
+        customerName: saved.customer_name,
+        phone: saved.phone,
+        email: saved.email ?? undefined,
+        fulfilment: saved.fulfilment,
+        address: saved.address ?? undefined,
+        area: saved.area ?? undefined,
+        date: saved.delivery_date ?? undefined,
+        slot: saved.delivery_slot ?? undefined,
+        notes: saved.notes ?? undefined,
+        items: saved.items,
+        subtotal: saved.subtotal,
+        deliveryFee: saved.delivery_fee,
+        total: saved.total,
+        locale: saved.locale,
+      },
+    },
+    201,
+  );
+}
+
+function rowToOrder(row: Record<string, unknown>) {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    createdAt: row.created_at,
+    status: row.status,
+    customerName: row.customer_name,
+    phone: row.phone,
+    email: row.email ?? undefined,
+    fulfilment: row.fulfilment,
+    address: row.address ?? undefined,
+    area: row.area ?? undefined,
+    date: row.delivery_date ?? undefined,
+    slot: row.delivery_slot ?? undefined,
+    notes: row.notes ?? undefined,
+    items: row.items,
+    subtotal: row.subtotal,
+    deliveryFee: row.delivery_fee,
+    total: row.total,
+    locale: row.locale,
+  };
+}
+
+/* -------------------------------- router ------------------------------- */
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+
+  const url = new URL(req.url);
+  const marker = url.pathname.indexOf("/velora-api");
+  const path = marker >= 0 ? url.pathname.slice(marker + "/velora-api".length) : url.pathname;
+  const segments = path.split("/").filter(Boolean);
+
+  try {
+    // /admin/login
+    if (segments[0] === "admin" && segments[1] === "login" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const password = String((body as { password?: string }).password ?? "");
+      if (!password || password !== ADMIN_PASSWORD) return json({ error: "Wrong password" }, 401);
+      return json({ ok: true, token: await createToken() });
+    }
+
+    if (segments[0] === "admin" && segments[1] === "logout") return json({ ok: true });
+
+    // /menu
+    if (segments[0] === "menu" && req.method === "GET") {
+      return json({ menu: await menuRows() });
+    }
+
+    if (segments[0] === "menu" && req.method === "PATCH") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      const id = String(body.id ?? "");
+      if (!id) return json({ error: "Missing item id" }, 400);
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (body.price !== undefined) {
+        const price = Number(body.price);
+        if (!Number.isFinite(price) || price < 0) return json({ error: "Invalid price" }, 400);
+        patch.price = Math.round(price);
+      }
+      if (body.available !== undefined) patch.available = Boolean(body.available);
+      if (typeof body.name_en === "string" && body.name_en.trim()) patch.name_en = body.name_en.trim();
+      if (typeof body.name_ar === "string" && body.name_ar.trim()) patch.name_ar = body.name_ar.trim();
+
+      const res = await rest(`menu_items?id=eq.${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error(`menu update failed: ${res.status} ${await res.text()}`);
+      return json({ ok: true });
+    }
+
+    // /orders
+    if (segments[0] === "orders" && segments.length === 1 && req.method === "POST") {
+      return await createOrder((await req.json().catch(() => ({}))) as Record<string, unknown>);
+    }
+
+    if (segments[0] === "orders" && segments.length === 1 && req.method === "GET") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const res = await rest("orders?select=*&order=created_at.desc&limit=200");
+      if (!res.ok) throw new Error(`orders read failed: ${res.status} ${await res.text()}`);
+      const rows = (await res.json()) as Record<string, unknown>[];
+      return json({ orders: rows.map(rowToOrder), mode: "supabase" });
+    }
+
+    // /orders/<number>
+    if (segments[0] === "orders" && segments[1]) {
+      const number = decodeURIComponent(segments[1]);
+
+      if (req.method === "GET") {
+        const res = await rest(
+          `orders?select=*&order_number=eq.${encodeURIComponent(number)}&limit=1`,
+        );
+        if (!res.ok) throw new Error(`order read failed: ${res.status}`);
+        const rows = (await res.json()) as Record<string, unknown>[];
+        if (!rows.length) return json({ error: "Not found" }, 404);
+        return json({ order: rowToOrder(rows[0]) });
+      }
+
+      if (req.method === "PATCH") {
+        if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+        const body = (await req.json().catch(() => ({}))) as { status?: string };
+        const status = String(body.status ?? "");
+        if (!STATUSES.includes(status)) return json({ error: "Unknown status" }, 400);
+        const res = await rest(`orders?order_number=eq.${encodeURIComponent(number)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status }),
+        });
+        if (!res.ok) throw new Error(`status update failed: ${res.status} ${await res.text()}`);
+        return json({ ok: true, status });
+      }
+    }
+
+    return json({ error: "Not found" }, 404);
+  } catch (err) {
+    console.error("velora-api error", err);
+    return json({ error: "Something went wrong. Please try again." }, 500);
+  }
+});

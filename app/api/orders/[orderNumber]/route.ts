@@ -1,10 +1,25 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
-import { updateOrderStatus } from "@/lib/store";
+import { getOrderByNumber, updateOrderStatus } from "@/lib/store";
 import { orderStatuses } from "@/lib/types";
 import type { OrderStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ orderNumber: string }> },
+) {
+  const { orderNumber } = await params;
+  try {
+    const order = await getOrderByNumber(decodeURIComponent(orderNumber));
+    if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ order });
+  } catch (err) {
+    console.error("order lookup failed", err);
+    return NextResponse.json({ error: "Could not load the order" }, { status: 500 });
+  }
+}
 
 export async function PATCH(
   request: Request,

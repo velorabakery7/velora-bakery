@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MenuBrowser } from "@/components/MenuBrowser";
 import { isLocale, t } from "@/lib/i18n";
-import { getCategories, getMenu } from "@/lib/store";
+import { menu as staticMenu, categories as staticCategories } from "@/lib/menu";
 
 export async function generateMetadata({
   params,
@@ -18,7 +18,8 @@ export default async function MenuPage({ params }: { params: Promise<{ locale: s
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const d = t(locale);
-  const [menu, categories] = await Promise.all([getMenu(), getCategories()]);
+  const menu = staticMenu;
+  const categories = staticCategories;
 
   return (
     <>

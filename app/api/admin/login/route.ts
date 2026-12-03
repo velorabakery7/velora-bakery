@@ -11,8 +11,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Wrong password" }, { status: 401 });
   }
 
-  const response = NextResponse.json({ ok: true });
-  response.cookies.set(ADMIN_COOKIE, createToken(), {
+  const token = createToken();
+  const response = NextResponse.json({ ok: true, token });
+  response.cookies.set(ADMIN_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

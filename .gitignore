@@ -6,3 +6,6 @@ node_modules
 data/orders.json
 data/menu-overrides.json
 *.log
+
+out
+.vercel

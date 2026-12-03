@@ -8,6 +8,7 @@ import type { MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { site } from "@/lib/site";
 import { useCart } from "./CartProvider";
+import { apiUrl } from "@/lib/api";
 
 type Fulfilment = "delivery" | "pickup";
 
@@ -67,7 +68,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
     setBusy(true);
     try {
-      const res = await fetch("/api/orders", {
+      const res = await fetch(apiUrl("/api/orders"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -87,7 +88,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Order failed");
       clear();
-      router.push(`/${locale}/order/${data.order.orderNumber}`);
+      router.push(`/${locale}/order?no=${encodeURIComponent(data.order.orderNumber)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setBusy(false);

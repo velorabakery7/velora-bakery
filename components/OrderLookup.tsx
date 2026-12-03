@@ -1,24 +1,56 @@
-import type { Metadata } from "next";
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { isLocale, t, formatPrice } from "@/lib/i18n";
-import { getOrderByNumber } from "@/lib/store";
+import { useSearchParams } from "next/navigation";
+import { t, formatPrice } from "@/lib/i18n";
+import type { Locale } from "@/lib/site";
 import { site } from "@/lib/site";
+import type { Order } from "@/lib/types";
+import { apiUrl } from "@/lib/api";
 import { Check } from "@/components/icons";
 
-export const metadata: Metadata = { title: "Order" };
-
-export default async function OrderPage({
-  params,
-}: {
-  params: Promise<{ locale: string; orderNumber: string }>;
-}) {
-  const { locale, orderNumber } = await params;
-  if (!isLocale(locale)) notFound();
+export function OrderLookup({ locale }: { locale: Locale }) {
   const d = t(locale);
-  const order = await getOrderByNumber(decodeURIComponent(orderNumber));
+  const params = useSearchParams();
+  const number = params.get("no") ?? "";
+  const [order, setOrder] = useState<Order | null>(null);
+  const [state, setState] = useState<"loading" | "found" | "missing">("loading");
 
-  if (!order) {
+  useEffect(() => {
+    if (!number) {
+      setState("missing");
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(apiUrl(`/api/orders/${encodeURIComponent(number)}`), {
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error("not found");
+        const data = await res.json();
+        if (cancelled) return;
+        setOrder(data.order ?? null);
+        setState(data.order ? "found" : "missing");
+      } catch {
+        if (!cancelled) setState("missing");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [number]);
+
+  if (state === "loading") {
+    return (
+      <div className="container confirm">
+        <p className="lead">{d.common.loading}</p>
+      </div>
+    );
+  }
+
+  if (state === "missing" || !order) {
     return (
       <div className="container confirm">
         <h1>{d.confirm.notFound}</h1>

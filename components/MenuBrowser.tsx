@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t, formatPrice } from "@/lib/i18n";
 import type { Category, MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { ProductCard } from "./ProductCard";
 import { useCart } from "./CartProvider";
 import { Basket } from "./icons";
+import { apiUrl } from "@/lib/api";
+import { applyOverrides } from "@/lib/merge-menu";
 
 export function MenuBrowser({
   locale,
@@ -21,6 +23,27 @@ export function MenuBrowser({
 }) {
   const d = t(locale);
   const [active, setActive] = useState<string>(initialCategory ?? "all");
+  // Prices and sold-out flags can be changed from /admin, so the live values are
+  // fetched on mount and merged over the static menu. Static hosts (Cloudflare
+  // Pages) have no server render, so this is the only source of truth there.
+  const [items, setItems] = useState<MenuItem[]>(menu);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(apiUrl("/api/menu"), { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.menu) && data.menu.length) setItems(applyOverrides(menu, data.menu));
+      } catch {
+        /* keep the static menu */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const { count, setOpen } = useCart();
 
   const visible = useMemo(
@@ -52,8 +75,8 @@ export function MenuBrowser({
 
       <div className="container">
         {visible.map((cat) => {
-          const items = menu.filter((m) => m.category === cat.id).sort((a, b) => a.sort - b.sort);
-          if (!items.length) return null;
+          const catItems = items.filter((m) => m.category === cat.id).sort((a, b) => a.sort - b.sort);
+          if (!catItems.length) return null;
           return (
             <section className="menu-section" key={cat.id} id={cat.id}>
               <div className="menu-section__head">
@@ -61,7 +84,7 @@ export function MenuBrowser({
                 <p>{cat.blurb[locale]}</p>
               </div>
               <div className="products">
-                {items.map((item) => (
+                {catItems.map((item) => (
                   <ProductCard key={item.id} item={item} locale={locale} />
                 ))}
               </div>

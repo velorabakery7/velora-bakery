@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 export const ADMIN_COOKIE = "velora_admin";
 
@@ -38,6 +38,13 @@ export function checkPassword(input: string) {
 }
 
 export async function isAdmin() {
+  // Server hosts set an httpOnly cookie; static hosts send a bearer token
+  // because the admin page lives on a different origin from the API.
+  const headerList = await headers();
+  const auth = headerList.get("authorization") ?? "";
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    if (verifyToken(auth.slice(7).trim())) return true;
+  }
   const store = await cookies();
   return verifyToken(store.get(ADMIN_COOKIE)?.value);
 }

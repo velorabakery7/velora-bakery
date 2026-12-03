@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { MenuItem } from "@/lib/menu";
+import { apiUrl, authHeaders, setToken } from "@/lib/api";
+import { menu as staticMenu } from "@/lib/menu";
+import { applyOverrides } from "@/lib/merge-menu";
 import type { Order, OrderStatus } from "@/lib/types";
 import { orderStatuses } from "@/lib/types";
 
@@ -33,7 +36,7 @@ export default function AdminPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch("/api/orders", { cache: "no-store" });
+    const res = await fetch(apiUrl("/api/orders"), { cache: "no-store", headers: authHeaders() });
     if (res.status === 401) {
       setAuthed(false);
       setLoading(false);
@@ -43,10 +46,10 @@ export default function AdminPage() {
     setOrders(data.orders ?? []);
     setMode(data.mode ?? "local");
     setAuthed(true);
-    const menuRes = await fetch("/api/menu", { cache: "no-store" });
+    const menuRes = await fetch(apiUrl("/api/menu"), { cache: "no-store" });
     if (menuRes.ok) {
       const menuData = await menuRes.json();
-      setMenu(menuData.menu ?? []);
+      setMenu(applyOverrides(staticMenu, menuData.menu));
     }
     setLoading(false);
   }, []);
@@ -58,7 +61,7 @@ export default function AdminPage() {
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
     setLoginError("");
-    const res = await fetch("/api/admin/login", {
+    const res = await fetch(apiUrl("/api/admin/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password }),
@@ -67,21 +70,24 @@ export default function AdminPage() {
       setLoginError("Wrong password. Try again.");
       return;
     }
+    const loginData = await res.json().catch(() => ({}));
+    if (loginData?.token) setToken(String(loginData.token));
     setPassword("");
     await load();
   }
 
   async function signOut() {
-    await fetch("/api/admin/logout", { method: "POST" });
+    await fetch(apiUrl("/api/admin/logout"), { method: "POST", headers: authHeaders() });
+    setToken(null);
     setAuthed(false);
     setOrders([]);
   }
 
   async function setStatus(orderNumber: string, status: OrderStatus) {
     setSaving(orderNumber);
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}`, {
+    const res = await fetch(apiUrl(`/api/orders/${encodeURIComponent(orderNumber)}`), {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
@@ -92,9 +98,9 @@ export default function AdminPage() {
 
   async function saveItem(item: MenuItem, patch: { price?: number; available?: boolean }) {
     setSaving(item.id);
-    const res = await fetch("/api/menu", {
+    const res = await fetch(apiUrl("/api/menu"), {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ id: item.id, ...patch }),
     });
     if (res.ok) {

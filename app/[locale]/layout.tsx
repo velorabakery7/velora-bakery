@@ -5,9 +5,7 @@ import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { LocaleHtml } from "@/components/LocaleHtml";
 import { isLocale, t } from "@/lib/i18n";
-import { getMenu } from "@/lib/store";
-
-export const dynamic = "force-dynamic";
+import { menu as staticMenu } from "@/lib/menu";
 
 export function generateStaticParams() {
   return [{ locale: "en" }, { locale: "ar" }];
@@ -23,7 +21,7 @@ export default async function LocaleLayout({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const d = t(locale);
-  const menu = await getMenu();
+  const menu = staticMenu;
 
   return (
     <div dir={d.dir} lang={locale}>
