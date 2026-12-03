@@ -1,22 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t, formatPrice } from "@/lib/i18n";
 import type { MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { useCart } from "./CartProvider";
-import { Plus } from "./icons";
+import { Minus, Plus } from "./icons";
 
 export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }) {
   const d = t(locale);
-  const { add, setOpen } = useCart();
-  const [added, setAdded] = useState(false);
+  const { lines, add, setQty } = useCart();
+  const qty = lines.find((l) => l.id === item.id)?.qty ?? 0;
+  const [popped, setPopped] = useState(false);
+  const timer = useRef<number | null>(null);
 
-  function handleAdd() {
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  function bump() {
+    setPopped(true);
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPopped(false), 650);
+  }
+
+  function addOne() {
     if (!item.available) return;
     add(item.id);
-    setAdded(true);
-    window.setTimeout(() => setAdded(false), 1400);
+    bump();
   }
 
   return (
@@ -34,16 +48,39 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
         </div>
         <div style={{ display: "grid", gap: "0.5rem", justifyItems: "end" }}>
           <span className="product__price">{formatPrice(item.price, locale)}</span>
-          <button
-            className={`add-btn ${added ? "add-btn--added" : ""}`}
-            onClick={handleAdd}
-            disabled={!item.available}
-            aria-label={`${d.menu.add} ${item.name[locale]}`}
-            onDoubleClick={() => setOpen(true)}
-          >
-            {added ? "✓" : <Plus size={14} />}
-            <span>{added ? d.menu.added : d.menu.add}</span>
-          </button>
+          {qty === 0 ? (
+            <button
+              type="button"
+              className={`add-btn add-btn--icon ${popped ? "add-btn--pop" : ""}`}
+              onClick={addOne}
+              disabled={!item.available}
+              aria-label={`${d.menu.add} ${item.name[locale]}`}
+            >
+              <Plus size={17} />
+            </button>
+          ) : (
+            <div
+              className={`add-stepper ${popped ? "add-stepper--pop" : ""}`}
+              role="group"
+              aria-label={item.name[locale]}
+            >
+              <button
+                type="button"
+                onClick={() => setQty(item.id, qty - 1)}
+                aria-label={`${d.menu.oneLess} — ${item.name[locale]}`}
+              >
+                <Minus size={14} />
+              </button>
+              <span aria-live="polite">{qty}</span>
+              <button
+                type="button"
+                onClick={addOne}
+                aria-label={`${d.menu.add} ${item.name[locale]}`}
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </article>

@@ -201,7 +201,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                 <option value="">{d.checkout.areaPlaceholder}</option>
                 {site.delivery.zones.map((z) => (
                   <option key={z.id} value={z.id}>
-                    {z.name[locale]} — {formatPrice(z.fee, locale)}
+                    {z.name[locale]}
                   </option>
                 ))}
               </select>

@@ -830,6 +830,61 @@ textarea {
   color: var(--cream);
 }
 
+.add-btn--icon {
+  width: 40px;
+  padding: 0;
+  border-color: var(--burgundy);
+  background: var(--burgundy);
+  color: var(--cream);
+}
+
+.add-btn--icon:hover {
+  background: #2f0b15;
+  border-color: #2f0b15;
+  color: var(--cream);
+}
+
+.add-btn--pop,
+.add-stepper--pop {
+  animation: velora-pop 0.42s var(--ease);
+}
+
+@keyframes velora-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+.add-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  border: 1px solid var(--burgundy);
+  border-radius: 999px;
+  overflow: hidden;
+  color: var(--burgundy);
+  background: rgba(74, 18, 32, 0.04);
+}
+
+.add-stepper button {
+  width: 34px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--burgundy);
+  transition: background 0.2s var(--ease);
+}
+
+.add-stepper button:hover { background: rgba(74, 18, 32, 0.1); }
+
+.add-stepper span {
+  min-width: 22px;
+  text-align: center;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--burgundy);
+}
+
 .add-btn--added {
   background: var(--gold);
   border-color: var(--gold);
