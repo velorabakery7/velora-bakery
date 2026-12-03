@@ -32,7 +32,8 @@ to Supabase.
 Supabase no longer grants table privileges to `service_role` automatically; the
 grants at the end of that file are required or every API call returns 403.
 
-## Netlify preview
+## Netlify
 
-`https://velora-bakery-eg.netlify.app` still runs the server build. It is a
-preview only: Netlify is unreachable on Egyptian ISPs.
+The old Netlify project (`velora-bakery-eg`) was deleted on 3 December 2026,
+along with `netlify.toml`. Netlify is unreachable on Egyptian ISPs and its
+free plan charged credits per deploy, so Cloudflare Pages is the only host.

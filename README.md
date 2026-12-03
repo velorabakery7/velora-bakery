@@ -32,15 +32,9 @@ If `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are missing, the site still ru
 3. Settings → API → copy the Project URL and the `service_role` key into the host's environment variables.
 4. Redeploy. The admin banner should read "Connected to Supabase."
 
-## Deploy on Netlify
+## Deploy
 
-1. Push this folder to a GitHub repository.
-2. Netlify → Add new site → Import from Git → pick the repo.
-3. Build command `npm run build`, publish directory `.next`. `netlify.toml` already sets these.
-4. Site configuration → Environment variables: add the four variables above.
-5. Deploy. Netlify's OpenNext adapter runs the App Router, route handlers and server rendering automatically.
-
-Deploy Previews are created for every branch/PR, so the site can be reviewed on a preview URL before the production domain is connected.
+The live site is on Cloudflare Pages. See DEPLOY.md.
 
 ## Where to change things
 
