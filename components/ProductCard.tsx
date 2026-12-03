@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { t, formatPrice } from "@/lib/i18n";
-import { isSoldOut, maxQty, type MenuItem } from "@/lib/menu";
+import { isSoldOut, maxQty, showsLowStock, type MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { useCart } from "./CartProvider";
 import { Minus, Plus } from "./icons";
@@ -60,7 +60,7 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
           <span className="product__price">{formatPrice(item.price, locale)}</span>
           {limitHit ? (
             <span className="product__stock">{d.menu.allTaken}</span>
-          ) : typeof item.stock === "number" && item.stock > 0 && item.stock <= 10 ? (
+          ) : showsLowStock(item) ? (
             <span className="product__stock">
               {d.menu.onlyLeft.replace("{n}", String(item.stock))}
             </span>

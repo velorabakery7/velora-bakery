@@ -1923,6 +1923,7 @@ textarea {
   line-height: 1.25;
   color: #8a6f5e;
   text-align: right;
+  white-space: nowrap;
 }
 
 .add-stepper button[aria-disabled="true"] {

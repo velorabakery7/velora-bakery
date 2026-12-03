@@ -21,6 +21,17 @@ export function isSoldOut(item: MenuItem): boolean {
   return typeof item.stock === "number" && item.stock <= 0;
 }
 
+/**
+ * Show the "Only N left" label on a card only while stock is at or below this
+ * number, so a bakery with 80 boxes does not advertise a random-looking figure.
+ * The quantity limit itself always applies, whatever the stock.
+ */
+export const LOW_STOCK_THRESHOLD = 10;
+
+export function showsLowStock(item: MenuItem): boolean {
+  return typeof item.stock === "number" && item.stock > 0 && item.stock <= LOW_STOCK_THRESHOLD;
+}
+
 export function maxQty(item: MenuItem): number {
   return typeof item.stock === "number" ? item.stock : Number.POSITIVE_INFINITY;
 }
