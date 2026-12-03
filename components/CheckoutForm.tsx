@@ -34,7 +34,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const zone = site.delivery.zones.find((z) => z.name[locale] === form.area);
+  const zone = site.delivery.zones.find((z) => z.id === form.area);
   const deliveryFee = fulfilment === "pickup" ? 0 : zone ? zone.fee : 0;
   const total = sub + deliveryFee;
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
@@ -200,7 +200,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
               <select id="area" value={form.area} onChange={(e) => update("area", e.target.value)}>
                 <option value="">{d.checkout.areaPlaceholder}</option>
                 {site.delivery.zones.map((z) => (
-                  <option key={z.id} value={z.name[locale]}>
+                  <option key={z.id} value={z.id}>
                     {z.name[locale]} — {formatPrice(z.fee, locale)}
                   </option>
                 ))}

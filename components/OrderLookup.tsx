@@ -109,7 +109,7 @@ export function OrderLookup({ locale }: { locale: Locale }) {
         <div style={{ marginTop: "1.4rem", fontSize: "0.88rem", color: "var(--muted)" }}>
           {order.fulfilment === "delivery" ? (
             <p>
-              {d.checkout.delivery}: {order.address} {order.area ? `· ${order.area}` : ""}
+              {d.checkout.delivery}: {order.address}{order.area ? ` · ${site.delivery.zones.find((z) => z.id === order.area)?.name[locale] ?? order.area}` : ""}
             </p>
           ) : (
             <p>{d.checkout.pickupNote}</p>
