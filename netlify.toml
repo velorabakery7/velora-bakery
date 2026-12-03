@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Netlify's OpenNext adapter handles Next.js automatically.
+# Do not pin @netlify/plugin-nextjs: Netlify keeps it current for every Next.js release.

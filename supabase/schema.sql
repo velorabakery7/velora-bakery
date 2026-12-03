@@ -1,0 +1,92 @@
+-- Velora Bakery — Supabase schema
+-- Run this once in the Supabase SQL editor (Project → SQL → New query → paste → Run).
+-- The site uses the service role key on the server only; there are no public policies.
+
+create extension if not exists "pgcrypto";
+
+-- ---------------------------------------------------------------------------
+-- Orders
+-- ---------------------------------------------------------------------------
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  order_number text not null unique,
+  created_at timestamptz not null default now(),
+  status text not null default 'new'
+    check (status in ('new','confirmed','preparing','ready','out_for_delivery','completed','cancelled')),
+  customer_name text not null,
+  phone text not null,
+  email text,
+  fulfilment text not null default 'delivery' check (fulfilment in ('delivery','pickup')),
+  address text,
+  area text,
+  delivery_date text,
+  delivery_slot text,
+  notes text,
+  items jsonb not null default '[]'::jsonb,
+  subtotal integer not null default 0,
+  delivery_fee integer not null default 0,
+  total integer not null default 0,
+  locale text not null default 'en'
+);
+
+create index if not exists orders_created_at_idx on public.orders (created_at desc);
+create index if not exists orders_status_idx on public.orders (status);
+
+alter table public.orders enable row level security;
+-- No policies on purpose: only the server (service role) reads or writes orders.
+
+-- ---------------------------------------------------------------------------
+-- Menu (lets the bakery owner change prices / availability from /admin)
+-- ---------------------------------------------------------------------------
+create table if not exists public.menu_items (
+  id text primary key,
+  name_en text,
+  name_ar text,
+  price integer,
+  available boolean,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.menu_items enable row level security;
+
+-- Keep updated_at fresh
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists menu_items_touch on public.menu_items;
+create trigger menu_items_touch
+  before update on public.menu_items
+  for each row execute function public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Menu seed: the 19 items from the brand brief (prices in EGP)
+-- ---------------------------------------------------------------------------
+insert into public.menu_items (id, name_en, name_ar, price, available) values
+  ('classic-croissant', 'Classic Croissant', 'كرواسون كلاسيك', 35, true),
+  ('almond-croissant', 'Almond Croissant', 'كرواسون باللوز', 55, true),
+  ('chocolate-croissant', 'Chocolate Croissant', 'كرواسون بالشوكولاتة', 55, true),
+  ('pistachio-croissant', 'Pistachio Croissant', 'كرواسون بالفستق', 65, true),
+  ('cinnamon-roll', 'Cinnamon Roll', 'رول القرفة', 60, true),
+  ('pecan-roll', 'Pecan Roll', 'رول البيكان', 70, true),
+  ('babka', 'Chocolate & Hazelnut Babka', 'بابكا الشوكولاتة والبندق', 75, true),
+  ('blueberry-cheesecake', 'Blueberry Cheesecake', 'تشيز كيك البلوبيري', 85, true),
+  ('chocolate-fudge-cake', 'Chocolate Fudge Cake', 'كيك الشوكولاتة فادج', 85, true),
+  ('banana-bread', 'Banana Bread', 'خبز الموز', 55, true),
+  ('lemon-tart', 'Lemon Tart', 'تارت الليمون', 65, true),
+  ('chocolate-tart', 'Chocolate Tart', 'تارت الشوكولاتة', 70, true),
+  ('strawberry-tart', 'Strawberry Tart', 'تارت الفراولة', 75, true),
+  ('chocolate-chip-cookie', 'Chocolate Chip Cookie', 'كوكيز قطع الشوكولاتة', 40, true),
+  ('double-chocolate-cookie', 'Double Chocolate Cookie', 'كوكيز شوكولاتة مضاعفة', 45, true),
+  ('pistachio-cookie', 'Pistachio Cookie', 'كوكيز الفستق', 50, true),
+  ('breakfast-box', 'Breakfast Box', 'بوكس الفطار', 180, true),
+  ('sweet-box', 'Sweet Box', 'بوكس الحلويات', 250, true),
+  ('deluxe-box', 'Deluxe Box', 'بوكس ديلوكس', 350, true)
+on conflict (id) do update set
+  name_en = excluded.name_en,
+  name_ar = excluded.name_ar,
+  price = excluded.price;
