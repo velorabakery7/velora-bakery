@@ -2061,3 +2061,8 @@ textarea {
 @keyframes new-order-pulse {
   50% { background: #fbf0d4; }
 }
+.new-order-banner .admin-btn {
+  color: #4a1220;
+  border-color: #4a1220;
+  background: transparent;
+}
