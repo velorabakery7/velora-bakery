@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     }
     if (!phone) {
       return NextResponse.json(
-        { error: "Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.", code: "phone" },
+        { error: "Enter a valid Egyptian mobile number", code: "phone" },
         { status: 400 },
       );
     }

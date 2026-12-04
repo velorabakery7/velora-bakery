@@ -335,8 +335,8 @@ async function createOrder(input: Record<string, unknown>) {
       {
         error:
           body.locale === "ar"
-            ? "اكتب رقم موبايل مصري صحيح: 11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015."
-            : "Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.",
+            ? "اكتب رقم موبايل مصري صحيح"
+            : "Enter a valid Egyptian mobile number",
         code: "phone",
       },
       400,
