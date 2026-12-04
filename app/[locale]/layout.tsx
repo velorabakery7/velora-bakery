@@ -26,8 +26,9 @@ export default async function LocaleLayout({
     <div dir={d.dir} lang={locale}>
       <LocaleHtml locale={locale} />
       <CartProvider>
-        <Chrome locale={locale} />
+        <Chrome locale={locale} part="top" />
         <main>{children}</main>
+        <Chrome locale={locale} part="bottom" />
         <CartDrawer locale={locale} menu={menu} />
       </CartProvider>
     </div>
