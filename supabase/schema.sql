@@ -102,3 +102,11 @@ grant all privileges on public.orders to service_role;
 grant all privileges on public.menu_items to service_role;
 grant select on public.orders to authenticated;
 grant select, update on public.menu_items to anon, authenticated;
+
+-- Added later: email delivery result per order, and admin login attempts.
+alter table public.orders add column if not exists email_status text;
+create table if not exists public.login_attempts (id bigserial primary key, ip text not null, created_at timestamptz not null default now());
+create index if not exists login_attempts_ip_idx on public.login_attempts (ip, created_at desc);
+alter table public.login_attempts enable row level security;
+grant all privileges on public.login_attempts to service_role;
+grant usage, select on sequence public.login_attempts_id_seq to service_role;

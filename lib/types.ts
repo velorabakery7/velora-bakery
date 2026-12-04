@@ -46,4 +46,5 @@ export type Order = {
   deliveryFee: number;
   total: number;
   locale: Locale;
+  emailStatus?: string;
 };

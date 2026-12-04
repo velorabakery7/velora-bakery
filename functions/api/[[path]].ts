@@ -198,57 +198,69 @@ function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "cu
 </div>`;
 }
 
-async function sendEmail(to: string, subject: string, html: string) {
+async function sendEmail(to: string, subject: string, html: string): Promise<string | null> {
   if (!CFG.RESEND_API_KEY) {
     console.warn("resend skipped: RESEND_API_KEY not set");
-    return;
+    return "no email key set";
   }
-  if (!to) {
-    console.warn("resend skipped: no recipient");
-    return;
+  if (!to) return null;
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${CFG.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: CFG.ORDER_EMAIL_FROM ?? "Velora Bakery <onboarding@resend.dev>",
+        to: [to],
+        subject,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      const text = (await res.text()).slice(0, 160);
+      console.error("resend failed", res.status, text);
+      return `${res.status} ${text}`;
+    }
+    const sent = (await res.json().catch(() => ({}))) as { id?: string };
+    console.log("resend ok", sent.id ?? "(no id)", "to", to);
+    return null;
+  } catch (err) {
+    console.error("resend error", err);
+    return `network error: ${String(err).slice(0, 100)}`;
   }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${CFG.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: CFG.ORDER_EMAIL_FROM ?? "Velora Bakery <onboarding@resend.dev>",
-      to: [to],
-      subject,
-      html,
-    }),
-  });
-  if (!res.ok) {
-    console.error("resend failed", res.status, await res.text());
-    return;
-  }
-  const sent = (await res.json().catch(() => ({}))) as { id?: string };
-  console.log("resend ok", sent.id ?? "(no id)", "to", to);
 }
 
-async function notify(order: Record<string, unknown>) {
+/** Sends the order emails and returns "sent" or "failed: <reason>", which is saved on the order. */
+async function notify(order: Record<string, unknown>): Promise<string> {
+  const problems: string[] = [];
   try {
     const to = CFG.ORDER_EMAIL_TO ?? "";
     if (to) {
-      await sendEmail(
+      const e = await sendEmail(
         to,
         `New Velora order ${order.order_number} — ${money(Number(order.total))}`,
         orderEmailHtml(order, "bakery"),
       );
+      if (e) problems.push(`bakery mail: ${e}`);
+    } else {
+      problems.push("bakery mail: no recipient set");
     }
     const customer = String(order.email ?? "").trim();
     if (customer) {
-      await sendEmail(
+      const e = await sendEmail(
         customer,
         `Your Velora Bakery order ${order.order_number}`,
         orderEmailHtml(order, "customer"),
       );
+      if (e) problems.push(`customer mail: ${e}`);
     }
   } catch (err) {
     console.error("email step failed", err);
+    problems.push(`error: ${String(err).slice(0, 100)}`);
   }
+  return problems.length ? `failed: ${problems.join("; ")}` : "sent";
 }
 
 /* ------------------------------- orders ------------------------------- */
@@ -346,7 +358,10 @@ async function createOrder(input: Record<string, unknown>) {
     if (dupe) {
       const full = await rest(`orders?select=*&id=eq.${encodeURIComponent(String(dupe.id))}&limit=1`);
       const [row] = full.ok ? ((await full.json()) as Record<string, unknown>[]) : [];
-      if (row) return json({ order: rowToOrder(row), duplicate: true }, 200);
+      if (row) {
+        const { emailStatus: _hidden, ...pub } = rowToOrder(row);
+        return json({ order: pub, duplicate: true }, 200);
+      }
     }
     const samePhone = recent.filter((r) => r.phone === phone).length;
     if (samePhone >= 5 || recent.length >= 50) {
@@ -410,7 +425,13 @@ async function createOrder(input: Record<string, unknown>) {
   }
   const [saved] = (await res.json()) as Record<string, unknown>[];
 
-  await notify(saved);
+  const emailStatus = await notify(saved);
+  saved.email_status = emailStatus;
+  // Best effort: if this write fails the order is still safe, only the flag is lost.
+  await rest(`orders?id=eq.${encodeURIComponent(String(saved.id))}`, {
+    method: "PATCH",
+    body: JSON.stringify({ email_status: emailStatus }),
+  }).catch(() => undefined);
 
   return json(
     {
@@ -459,6 +480,7 @@ function rowToOrder(row: Record<string, unknown>) {
     deliveryFee: row.delivery_fee,
     total: row.total,
     locale: row.locale,
+    emailStatus: row.email_status ?? undefined,
   };
 }
 
@@ -480,7 +502,22 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
     if (segments[0] === "admin" && segments[1] === "login" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       const password = String((body as { password?: string }).password ?? "");
-      if (!password || password !== adminPassword()) return json({ error: "Wrong password" }, 401);
+      // Lockout: 5 wrong passwords from one address in 15 minutes pauses that
+      // address for the rest of the window. It unlocks by itself; the right
+      // address is never locked out for good and nobody else is affected.
+      const ip = (req.headers.get("cf-connecting-ip") ?? "unknown").slice(0, 64);
+      const since = new Date(Date.now() - 15 * 60_000).toISOString();
+      const tries = await rest(
+        `login_attempts?select=id&ip=eq.${encodeURIComponent(ip)}&created_at=gte.${encodeURIComponent(since)}&limit=10`,
+      );
+      const failed = tries.ok ? ((await tries.json()) as unknown[]).length : 0;
+      if (failed >= 5) {
+        return json({ error: "Too many wrong passwords. Try again in 15 minutes.", code: "locked" }, 429);
+      }
+      if (!password || password !== adminPassword()) {
+        await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
+        return json({ error: "Wrong password" }, 401);
+      }
       return json({ ok: true, token: await createToken() });
     }
 
@@ -550,7 +587,10 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         // The order id (a random UUID) is the key: order numbers are guessable.
         const key = url.searchParams.get("key") ?? "";
         if (!rows.length || !key || String(rows[0].id) !== key) return json({ error: "Not found" }, 404);
-        return json({ order: rowToOrder(rows[0]) });
+        {
+          const { emailStatus: _hidden, ...pub } = rowToOrder(rows[0]);
+          return json({ order: pub });
+        }
       }
 
       if (req.method === "PATCH") {

@@ -67,7 +67,11 @@ export default function AdminPage() {
       body: JSON.stringify({ password }),
     });
     if (!res.ok) {
-      setLoginError("Wrong password. Try again.");
+      setLoginError(
+        res.status === 429
+          ? "Too many wrong passwords. Try again in 15 minutes."
+          : "Wrong password. Try again.",
+      );
       return;
     }
     const loginData = await res.json().catch(() => ({}));
@@ -230,6 +234,14 @@ export default function AdminPage() {
                         <span className={`pill pill--${order.status}`}>
                           {statusLabel[order.status]}
                         </span>
+                        {order.emailStatus && order.emailStatus.startsWith("failed") ? (
+                          <>
+                            {" "}
+                            <span className="pill pill--cancelled" title={order.emailStatus}>
+                              Email failed
+                            </span>
+                          </>
+                        ) : null}
                       </div>
                       <span className="order-card__when">
                         {new Date(order.createdAt).toLocaleString("en-GB", {
