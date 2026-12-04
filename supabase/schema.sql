@@ -110,3 +110,60 @@ create index if not exists login_attempts_ip_idx on public.login_attempts (ip, c
 alter table public.login_attempts enable row level security;
 grant all privileges on public.login_attempts to service_role;
 grant usage, select on sequence public.login_attempts_id_seq to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Added after launch (these existed only in the live database before):
+-- stock tracking, the daily order-number counter and the three functions the
+-- API calls. Together with everything above this rebuilds the database.
+-- ---------------------------------------------------------------------------
+alter table public.menu_items add column if not exists stock_qty integer;
+
+create table if not exists public.order_counters (
+  day text primary key,
+  n integer not null default 0
+);
+alter table public.order_counters enable row level security;
+grant all privileges on public.order_counters to service_role;
+
+create or replace function public.next_order_number() returns text language plpgsql as $function$
+declare d text; num integer;
+begin
+  d := to_char(now() at time zone 'Africa/Cairo', 'YYMMDD');
+  insert into public.order_counters(day, n) values (d, 1)
+    on conflict (day) do update set n = public.order_counters.n + 1
+    returning n into num;
+  return 'VB-' || d || '-' || lpad(num::text, 3, '0');
+end;
+$function$;
+
+create or replace function public.release_stock(p_items jsonb) returns void language plpgsql as $function$
+begin
+  update public.menu_items m set stock_qty = m.stock_qty + e.qty
+  from (select (x->>'id') as id, coalesce((x->>'qty')::int, 0) as qty from jsonb_array_elements(p_items) x) e
+  where m.id = e.id and m.stock_qty is not null and e.qty > 0;
+end;
+$function$;
+
+create or replace function public.reserve_stock(p_items jsonb) returns jsonb language plpgsql as $function$
+declare it record; avail integer;
+begin
+  perform 1 from public.menu_items m
+    where m.id in (select e->>'id' from jsonb_array_elements(p_items) e) order by m.id for update;
+  for it in select (e->>'id') as id, coalesce((e->>'qty')::int, 0) as qty from jsonb_array_elements(p_items) e loop
+    if it.qty <= 0 then continue; end if;
+    select stock_qty into avail from public.menu_items where id = it.id;
+    if avail is not null and avail < it.qty then
+      return jsonb_build_object('ok', false, 'id', it.id, 'available', avail);
+    end if;
+  end loop;
+  update public.menu_items m set stock_qty = m.stock_qty - e.qty
+  from (select (x->>'id') as id, coalesce((x->>'qty')::int, 0) as qty from jsonb_array_elements(p_items) x) e
+  where m.id = e.id and m.stock_qty is not null and e.qty > 0;
+  return jsonb_build_object('ok', true);
+end;
+$function$;
+
+-- Only the server (service role) may call these.
+revoke execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() from public, anon, authenticated;
+grant execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() to service_role;
+notify pgrst, 'reload schema';
