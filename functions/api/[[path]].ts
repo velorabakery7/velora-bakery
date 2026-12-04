@@ -39,6 +39,8 @@ const ZONES: Record<string, number> = {
 };
 
 const MINIMUM_ORDER = 100;
+// Orders at or above this subtotal get free delivery (keep in sync with lib/site.ts).
+const FREE_DELIVERY_FROM = 200;
 const STATUSES = [
   "new",
   "confirmed",
@@ -299,10 +301,11 @@ async function createOrder(body: Record<string, unknown>) {
 
   const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
   const area = String(body.area ?? "").trim();
-  const fee = fulfilment === "pickup" ? 0 : ZONES[area];
-  if (fulfilment === "delivery" && fee === undefined) {
+  const zoneFee = fulfilment === "pickup" ? 0 : ZONES[area];
+  if (fulfilment === "delivery" && zoneFee === undefined) {
     return json({ error: "Please choose your delivery area." }, 400);
   }
+  const fee = subtotal >= FREE_DELIVERY_FROM ? 0 : zoneFee;
   if (subtotal < MINIMUM_ORDER) {
     return json({ error: `Minimum order is ${MINIMUM_ORDER} EGP.` }, 400);
   }
