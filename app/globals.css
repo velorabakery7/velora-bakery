@@ -1661,6 +1661,12 @@ textarea {
   border-top: 1px solid var(--line);
 }
 
+.checkout-summary__hint {
+  margin: 0.7rem 0 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
 .checkout-summary__note {
   margin: 0;
   padding: 0 1.15rem 0.9rem;

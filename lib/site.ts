@@ -32,6 +32,8 @@ export const site = {
   // The delivery fee is set by the customer's area; add or edit a zone here.
   delivery: {
     minimumOrder: 100,
+    // Orders at or above this subtotal get free delivery (client offer, Dec 2026).
+    freeDeliveryFrom: 200,
     leadTimeHours: 24,
     zones: [
       { id: "smouha", name: { en: "Smouha", ar: "سموحة" }, fee: 20 },
