@@ -196,12 +196,6 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                   <span>{formatPrice(total, locale)}</span>
                 </div>
               </div>
-              <p className="checkout-summary__hint">
-                {d.checkout.freeDelivery.replace(
-                  "{amount}",
-                  formatPrice(site.delivery.freeDeliveryFrom, locale),
-                )}
-              </p>
             </div>
           ) : null}
 

@@ -87,6 +87,7 @@ export const dict = {
       subtotal: "Subtotal",
       delivery: "Delivery",
       free: "Free",
+      deliveryAtCheckout: "Set at checkout",
       total: "Total",
       checkout: "Continue to checkout",
       remove: "Remove",
@@ -134,7 +135,6 @@ export const dict = {
       areaRequired: "Please choose your area.",
       minError: "Minimum order is",
       feeNote: "Delivery fee depends on your area",
-      freeDelivery: "Free delivery on orders of {amount} or more",
       pickupNote: "Pickup from The Courtyard, Sidi Gaber.",
     },
     confirm: {
@@ -281,6 +281,7 @@ export const dict = {
       subtotal: "المجموع",
       delivery: "التوصيل",
       free: "مجاني",
+      deliveryAtCheckout: "تتحدد عند إتمام الطلب",
       total: "الإجمالي",
       checkout: "كمّلي الطلب",
       remove: "شيل",
@@ -328,7 +329,6 @@ export const dict = {
       areaRequired: "اختاري منطقتك.",
       minError: "أقل طلب",
       feeNote: "رسوم التوصيل حسب المنطقة",
-      freeDelivery: "توصيل مجاني للطلبات من {amount} أو أكثر",
       pickupNote: "الاستلام من الكورت يارد، سيدي جابر.",
     },
     confirm: {

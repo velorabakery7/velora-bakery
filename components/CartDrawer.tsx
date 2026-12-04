@@ -97,8 +97,7 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
                 <span>
                   {sub >= site.delivery.freeDeliveryFrom
                     ? d.cart.free
-                    : (locale === "ar" ? "من " : "from ") +
-                      formatPrice(Math.min(...site.delivery.zones.map((z) => z.fee)), locale)}
+                    : d.cart.deliveryAtCheckout}
                 </span>
               </div>
               <div className="totals__row totals__row--total">
@@ -124,11 +123,6 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
             </Link>
             <p style={{ fontSize: "0.72rem", color: "var(--muted)", textAlign: "center" }}>
               {d.checkout.feeNote}
-              {" · "}
-              {d.checkout.freeDelivery.replace(
-                "{amount}",
-                formatPrice(site.delivery.freeDeliveryFrom, locale),
-              )}
             </p>
           </div>
         )}
