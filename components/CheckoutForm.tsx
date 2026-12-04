@@ -34,15 +34,30 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Ids of required fields left empty after pressing Place order.
+  const [invalid, setInvalid] = useState<string[]>([]);
 
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const zone = site.delivery.zones.find((z) => z.id === form.area);
   const deliveryFee = fulfilment === "pickup" ? 0 : zone ? zone.fee : 0;
   const total = sub + deliveryFee;
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
+  const isInvalid = (id: string) => invalid.includes(id);
+  const fieldClass = (id: string, extra = "") =>
+    ["field", extra, isInvalid(id) ? "field--invalid" : ""].filter(Boolean).join(" ");
 
   function update(key: keyof typeof form, value: string) {
     setForm((f) => ({ ...f, [key]: value }));
+    setInvalid((list) => (list.includes(key) ? list.filter((k) => k !== key) : list));
+  }
+
+  /** Scroll to the first empty required field and focus it. */
+  function flagMissing(ids: string[]) {
+    setInvalid(ids);
+    const el = document.getElementById(ids[0]);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
   }
 
   async function submit(e: React.FormEvent) {
@@ -53,12 +68,16 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
       setError(d.checkout.emptyBasket);
       return;
     }
-    if (!form.name.trim() || !form.phone.trim()) {
-      setError(d.checkout.required);
-      return;
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("name");
+    if (!form.phone.trim()) missing.push("phone");
+    if (fulfilment === "delivery") {
+      if (!form.address.trim()) missing.push("address");
+      if (!form.area) missing.push("area");
     }
-    if (fulfilment === "delivery" && (!form.address.trim() || !form.area)) {
+    if (missing.length) {
       setError(d.checkout.required);
+      flagMissing(missing);
       return;
     }
 
@@ -130,17 +149,19 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
         <h2 style={{ fontSize: "1.3rem", marginBottom: "1.2rem" }}>{d.checkout.contact}</h2>
         <div className="field-grid">
-          <div className="field">
+          <div className={fieldClass("name")}>
             <label htmlFor="name">{d.checkout.name}</label>
             <input
               id="name"
               value={form.name}
               onChange={(e) => update("name", e.target.value)}
               autoComplete="name"
+              aria-invalid={isInvalid("name")}
               required
             />
+            {isInvalid("name") ? <p className="field__error">{d.checkout.requiredField}</p> : null}
           </div>
-          <div className="field">
+          <div className={fieldClass("phone")}>
             <label htmlFor="phone">{d.checkout.phone}</label>
             <input
               id="phone"
@@ -150,8 +171,10 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
               autoComplete="tel"
               dir="ltr"
               placeholder="01x xxx xxxx"
+              aria-invalid={isInvalid("phone")}
               required
             />
+            {isInvalid("phone") ? <p className="field__error">{d.checkout.requiredField}</p> : null}
           </div>
           <div className="field field--full">
             <label htmlFor="email">{d.checkout.email}</label>
@@ -192,19 +215,28 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
         {fulfilment === "delivery" ? (
           <div className="field-grid">
-            <div className="field field--full">
+            <div className={fieldClass("address", "field--full")}>
               <label htmlFor="address">{d.checkout.address}</label>
               <input
                 id="address"
                 value={form.address}
                 onChange={(e) => update("address", e.target.value)}
                 autoComplete="street-address"
+                aria-invalid={isInvalid("address")}
                 required
               />
+              {isInvalid("address") ? (
+                <p className="field__error">{d.checkout.requiredField}</p>
+              ) : null}
             </div>
-            <div className="field field--full">
+            <div className={fieldClass("area", "field--full")}>
               <label htmlFor="area">{d.checkout.area}</label>
-              <select id="area" value={form.area} onChange={(e) => update("area", e.target.value)}>
+              <select
+                id="area"
+                value={form.area}
+                onChange={(e) => update("area", e.target.value)}
+                aria-invalid={isInvalid("area")}
+              >
                 <option value="">{d.checkout.areaPlaceholder}</option>
                 {site.delivery.zones.map((z) => (
                   <option key={z.id} value={z.id}>
@@ -212,6 +244,9 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                   </option>
                 ))}
               </select>
+              {isInvalid("area") ? (
+                <p className="field__error">{d.checkout.areaRequired}</p>
+              ) : null}
             </div>
           </div>
         ) : (

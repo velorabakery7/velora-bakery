@@ -1501,6 +1501,16 @@ textarea {
 
 .field__hint { font-size: 0.76rem; color: var(--muted); }
 
+/* A required field left empty after pressing Place order. */
+.field--invalid input,
+.field--invalid select {
+  border-color: var(--wine);
+  background: rgba(125, 44, 63, 0.05);
+  box-shadow: 0 0 0 3px rgba(125, 44, 63, 0.14);
+}
+.field--invalid label { color: var(--wine); }
+.field__error { font-size: 0.78rem; color: var(--wine); margin: 0; }
+
 .segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
