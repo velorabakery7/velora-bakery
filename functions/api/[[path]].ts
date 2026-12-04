@@ -1,3 +1,5 @@
+import { normalizeEgPhone } from "../../lib/phone";
+
 // Velora Bakery API — Cloudflare Pages Function.
 //
 // Served at /api/* on the same origin as the static site, so the browser needs
@@ -324,9 +326,22 @@ async function createOrder(input: Record<string, unknown>) {
     slot: clip(body.slot, 40),
   };
   const customerName = clip(body.customerName, 80);
-  const phone = clip(body.phone, 30);
+  const rawPhone = clip(body.phone, 30);
   const fulfilment = body.fulfilment === "pickup" ? "pickup" : "delivery";
-  if (!customerName || !phone) return json({ error: "Name and phone are required." }, 400);
+  if (!customerName || !rawPhone) return json({ error: "Name and phone are required." }, 400);
+  const phone = normalizeEgPhone(rawPhone);
+  if (!phone) {
+    return json(
+      {
+        error:
+          body.locale === "ar"
+            ? "اكتب رقم موبايل مصري صحيح: 11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015."
+            : "Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.",
+        code: "phone",
+      },
+      400,
+    );
+  }
   if (fulfilment === "delivery" && !String(body.address ?? "").trim()) {
     return json({ error: "Delivery address is required." }, 400);
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizeEgPhone } from "@/lib/phone";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -84,6 +85,12 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
       flagMissing(missing);
       return;
     }
+    const phone = normalizeEgPhone(form.phone);
+    if (!phone) {
+      setError(d.checkout.phoneInvalid);
+      flagMissing(["phone"]);
+      return;
+    }
 
     setBusy(true);
     try {
@@ -92,7 +99,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName: form.name,
-          phone: form.phone,
+          phone,
           email: form.email,
           fulfilment,
           address: fulfilment === "delivery" ? form.address : "",
@@ -225,7 +232,9 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
               <input
                 id="phone"
                 value={form.phone}
-                onChange={(e) => update("phone", e.target.value)}
+                onChange={(e) =>
+                  update("phone", e.target.value.replace(/[^\d\u0660-\u0669\u06F0-\u06F9+\s-]/g, ""))
+                }
                 inputMode="tel"
                 autoComplete="tel"
                 dir="ltr"
@@ -234,7 +243,9 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                 required
               />
               {isInvalid("phone") ? (
-                <p className="field__error">{d.checkout.requiredField}</p>
+                <p className="field__error">
+                  {form.phone.trim() ? d.checkout.phoneInvalid : d.checkout.requiredField}
+                </p>
               ) : null}
             </div>
             <div className="field field--full">

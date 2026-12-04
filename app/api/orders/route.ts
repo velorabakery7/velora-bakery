@@ -1,3 +1,4 @@
+import { normalizeEgPhone } from "@/lib/phone";
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { createOrder, getMenu, listOrders, nextOrderNumber, usingSupabase } from "@/lib/store";
@@ -28,11 +29,18 @@ export async function POST(request: Request) {
     }
 
     const customerName = String(body?.customerName ?? "").trim();
-    const phone = String(body?.phone ?? "").trim();
+    const rawPhone = String(body?.phone ?? "").trim();
+    const phone = normalizeEgPhone(rawPhone);
     const fulfilment = body?.fulfilment === "pickup" ? "pickup" : "delivery";
 
-    if (!customerName || !phone) {
+    if (!customerName || !rawPhone) {
       return NextResponse.json({ error: "Name and phone are required." }, { status: 400 });
+    }
+    if (!phone) {
+      return NextResponse.json(
+        { error: "Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.", code: "phone" },
+        { status: 400 },
+      );
     }
     if (fulfilment === "delivery" && !String(body?.address ?? "").trim()) {
       return NextResponse.json({ error: "Delivery address is required." }, { status: 400 });

@@ -1465,7 +1465,7 @@ textarea {
   gap: 1.1rem;
 }
 
-.field { display: grid; gap: 0.4rem; }
+.field { display: grid; gap: 0.4rem; align-content: start; }
 .field--full { grid-column: 1 / -1; }
 
 .field label {
