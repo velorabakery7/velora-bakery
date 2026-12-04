@@ -1577,6 +1577,114 @@ textarea {
   color: var(--wine);
 }
 
+/* ---------- checkout (standalone page) ---------- */
+
+.checkout-bar {
+  border-bottom: 1px solid var(--line);
+  background: var(--white);
+}
+
+.checkout-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 66px;
+  padding-block: 0.55rem;
+}
+
+.checkout-bar__actions { display: flex; align-items: center; gap: 0.9rem; }
+
+.checkout-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  transition: color 0.25s var(--ease);
+}
+
+.checkout-back:hover { color: var(--burgundy); }
+[dir="rtl"] .checkout-back svg { transform: scaleX(-1); }
+
+.checkout-page { padding-block: 1.4rem 3.5rem; }
+
+.checkout-inner {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+  display: grid;
+  gap: 1.1rem;
+}
+
+.checkout-summary {
+  background: var(--cream-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.checkout-summary__toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 1.15rem;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.checkout-summary__label { display: grid; gap: 0.1rem; font-size: 0.95rem; }
+.checkout-summary__meta { font-size: 0.76rem; color: var(--muted); }
+.checkout-summary__amount { display: inline-flex; align-items: center; gap: 0.55rem; }
+
+.checkout-summary__total {
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+  color: var(--burgundy);
+  line-height: 1.1;
+}
+
+[dir="rtl"] .checkout-summary__total { font-family: var(--font-serif-ar); }
+
+.checkout-summary__chev { color: var(--muted); transition: transform 0.25s var(--ease); }
+.checkout-summary--open .checkout-summary__chev { transform: rotate(180deg); }
+
+.checkout-summary__body {
+  padding: 0.2rem 1.15rem 1.1rem;
+  border-top: 1px solid var(--line);
+}
+
+.checkout-summary__note {
+  margin: 0;
+  padding: 0 1.15rem 0.9rem;
+  font-size: 0.8rem;
+  color: var(--wine);
+}
+
+.checkout-section {
+  font-size: 1.05rem;
+  margin: 1.9rem 0 0.9rem;
+  letter-spacing: 0.01em;
+}
+
+.form-card > .checkout-section:first-of-type { margin-top: 0; }
+
+.checkout-submit { display: grid; gap: 0.65rem; }
+.checkout-terms { font-size: 0.72rem; color: var(--muted); text-align: center; margin: 0; }
+
+@media (max-width: 620px) {
+  .checkout-bar__inner { min-height: 58px; }
+  .form-card { padding: 1.25rem 1.1rem; }
+  .checkout-page { padding-block: 1rem 2.6rem; }
+}
+
 /* ---------- order confirmation ---------- */
 
 .confirm {

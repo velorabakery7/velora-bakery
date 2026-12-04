@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { CartProvider } from "@/components/CartProvider";
 import { CartDrawer } from "@/components/CartDrawer";
-import { Footer } from "@/components/Footer";
-import { Header } from "@/components/Header";
+import { Chrome } from "@/components/Chrome";
 import { LocaleHtml } from "@/components/LocaleHtml";
 import { isLocale, t } from "@/lib/i18n";
 import { menu as staticMenu } from "@/lib/menu";
@@ -27,9 +26,8 @@ export default async function LocaleLayout({
     <div dir={d.dir} lang={locale}>
       <LocaleHtml locale={locale} />
       <CartProvider>
-        <Header locale={locale} />
+        <Chrome locale={locale} />
         <main>{children}</main>
-        <Footer locale={locale} />
         <CartDrawer locale={locale} menu={menu} />
       </CartProvider>
     </div>

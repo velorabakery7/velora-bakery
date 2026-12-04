@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckoutForm } from "@/components/CheckoutForm";
-import { isLocale, t } from "@/lib/i18n";
+import { Arrow, Leaf } from "@/components/icons";
+import { isLocale, otherLocale, t } from "@/lib/i18n";
 import { getMenu } from "@/lib/store";
 
 export async function generateMetadata({
@@ -19,18 +21,30 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
   if (!isLocale(locale)) notFound();
   const d = t(locale);
   const menu = await getMenu();
+  const other = otherLocale(locale);
 
   return (
     <>
-      <section className="page-hero">
-        <div className="container">
-          <p className="eyebrow eyebrow--center" style={{ justifyContent: "center" }}>
-            {d.cart.title}
-          </p>
-          <h1>{d.checkout.title}</h1>
-          <p>{d.checkout.subtitle}</p>
+      <div className="checkout-bar">
+        <div className="container checkout-bar__inner">
+          <Link href={`/${locale}`} className="brand" aria-label="Velora Bakery">
+            <Leaf size={20} />
+            <span>
+              Velora
+              <span className="brand__sub">Bakery</span>
+            </span>
+          </Link>
+          <div className="checkout-bar__actions">
+            <Link href={`/${locale}/menu`} className="checkout-back">
+              <Arrow size={14} />
+              {d.checkout.backToBasket}
+            </Link>
+            <Link className="lang-btn" href={`/${other}/checkout`} aria-label={d.langLabel}>
+              {d.langLabel}
+            </Link>
+          </div>
         </div>
-      </section>
+      </div>
       <CheckoutForm locale={locale} menu={menu} />
     </>
   );
