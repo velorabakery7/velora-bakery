@@ -94,6 +94,7 @@ export const dict = {
       items: "items",
       item: "item",
       minimum: "Minimum order",
+      minMsg: "Minimum order is {min}. Add {more} more to check out.",
     },
     checkout: {
       title: "Checkout",
@@ -287,6 +288,7 @@ export const dict = {
       items: "منتجات",
       item: "منتج",
       minimum: "أقل طلب",
+      minMsg: "الحد الأدنى للطلب {min}. أضف {more} للمتابعة.",
     },
     checkout: {
       title: "إتمام الطلب",

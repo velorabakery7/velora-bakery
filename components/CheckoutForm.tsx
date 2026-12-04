@@ -198,11 +198,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
             </div>
           ) : null}
 
-          {belowMinimum ? (
-            <p className="checkout-summary__note">
-              {d.checkout.minError}: {formatPrice(site.delivery.minimumOrder, locale)}
-            </p>
-          ) : null}
+
         </section>
 
         <section className="form-card">
@@ -345,6 +341,13 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         </section>
 
         <div className="checkout-submit">
+          {belowMinimum ? (
+            <div className="alert alert--error" role="alert">
+              {d.cart.minMsg
+                .replace("{min}", formatPrice(site.delivery.minimumOrder, locale))
+                .replace("{more}", formatPrice(site.delivery.minimumOrder - sub, locale))}
+            </div>
+          ) : null}
           <button className="btn btn--block" type="submit" disabled={busy || belowMinimum}>
             {busy ? d.checkout.placing : d.checkout.place}
           </button>

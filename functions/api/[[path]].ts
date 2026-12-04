@@ -338,7 +338,16 @@ async function createOrder(input: Record<string, unknown>) {
     return json({ error: "Please choose your delivery area." }, 400);
   }
   if (subtotal < MINIMUM_ORDER) {
-    return json({ error: `Minimum order is ${MINIMUM_ORDER} EGP.` }, 400);
+    return json(
+      {
+        error:
+          body.locale === "ar"
+            ? `الحد الأدنى للطلب ${MINIMUM_ORDER} ج.م.`
+            : `Minimum order is ${MINIMUM_ORDER} EGP.`,
+        code: "minimum",
+      },
+      400,
+    );
   }
 
   // Spam guard and double-tap guard (one cheap read of the last 10 minutes).

@@ -107,9 +107,11 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
               </div>
             </div>
             {belowMinimum ? (
-              <p style={{ fontSize: "0.78rem", color: "var(--wine)" }}>
-                {d.cart.minimum}: {formatPrice(site.delivery.minimumOrder, locale)}
-              </p>
+              <div className="alert alert--error" role="alert">
+                {d.cart.minMsg
+                  .replace("{min}", formatPrice(site.delivery.minimumOrder, locale))
+                  .replace("{more}", formatPrice(site.delivery.minimumOrder - sub, locale))}
+              </div>
             ) : null}
             <Link
               href={`/${locale}/checkout`}
