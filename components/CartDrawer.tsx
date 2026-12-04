@@ -95,9 +95,8 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
               <div className="totals__row">
                 <span>{d.cart.delivery}</span>
                 <span>
-                  {sub >= site.delivery.freeDeliveryFrom
-                    ? d.cart.free
-                    : d.cart.deliveryAtCheckout}
+                  {locale === "ar" ? "من " : "from "}
+                  {formatPrice(Math.min(...site.delivery.zones.map((z) => z.fee)), locale)}
                 </span>
               </div>
               <div className="totals__row totals__row--total">

@@ -43,8 +43,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const zone = site.delivery.zones.find((z) => z.id === form.area);
-  const freeDelivery = sub >= site.delivery.freeDeliveryFrom;
-  const deliveryFee = fulfilment === "pickup" || freeDelivery ? 0 : zone ? zone.fee : 0;
+  const deliveryFee = fulfilment === "pickup" ? 0 : zone ? zone.fee : 0;
   const total = sub + deliveryFee;
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
   const isInvalid = (id: string) => invalid.includes(id);

@@ -46,10 +46,7 @@ export async function POST(request: Request) {
     if (fulfilment === "delivery" && !zone) {
       return NextResponse.json({ error: "Please choose your delivery area." }, { status: 400 });
     }
-    const deliveryFee =
-      fulfilment === "pickup" || subtotal >= site.delivery.freeDeliveryFrom
-        ? 0
-        : (zone?.fee ?? 0);
+    const deliveryFee = fulfilment === "pickup" ? 0 : (zone?.fee ?? 0);
 
     if (subtotal < site.delivery.minimumOrder) {
       return NextResponse.json(
