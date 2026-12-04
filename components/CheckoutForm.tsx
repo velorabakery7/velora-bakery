@@ -118,7 +118,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         throw new Error(data?.error || "Order failed");
       }
       clear();
-      router.push(`/${locale}/order?no=${encodeURIComponent(data.order.orderNumber)}`);
+      router.push(`/${locale}/order?no=${encodeURIComponent(data.order.orderNumber)}&k=${encodeURIComponent(data.order.id)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setBusy(false);

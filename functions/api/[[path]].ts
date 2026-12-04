@@ -145,6 +145,14 @@ async function isAdmin(req: Request): Promise<boolean> {
 
 /* ------------------------------- emails ------------------------------- */
 
+function esc(v: unknown): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function money(n: number) {
   return `${n} EGP`;
 }
@@ -154,7 +162,7 @@ function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "cu
   const rows = items
     .map(
       (i) =>
-        `<tr><td style="padding:4px 12px 4px 0">${i.qty} × ${i.name.en}</td><td style="padding:4px 0">${money(
+        `<tr><td style="padding:4px 12px 4px 0">${i.qty} × ${esc(i.name.en)}</td><td style="padding:4px 0">${money(
           i.qty * i.price,
         )}</td></tr>`,
     )
@@ -182,11 +190,11 @@ function orderEmailHtml(order: Record<string, unknown>, audience: "bakery" | "cu
       Number(order.total),
     )}</td></tr>
   </table>
-  <p style="margin:0 0 4px"><strong>${order.customer_name}</strong> · ${order.phone}</p>
+  <p style="margin:0 0 4px"><strong>${esc(order.customer_name)}</strong> · ${esc(order.phone)}</p>
   <p style="margin:0 0 4px">${
-    order.fulfilment === "delivery" ? `Delivery to: ${order.address ?? ""}` : "Pickup from the bakery"
+    order.fulfilment === "delivery" ? `Delivery to: ${esc(order.address)}` : "Pickup from the bakery"
   }</p>
-  ${order.notes ? `<p style="margin:0 0 4px">Notes: ${order.notes}</p>` : ""}
+  ${order.notes ? `<p style="margin:0 0 4px">Notes: ${esc(order.notes)}</p>` : ""}
 </div>`;
 }
 
@@ -270,13 +278,18 @@ async function releaseStock(items: { id: string; qty: number }[]) {
   if (!res.ok) console.error("stock release failed", res.status, await res.text());
 }
 
-async function createOrder(body: Record<string, unknown>) {
+async function createOrder(input: Record<string, unknown>) {
+  let body = input;
   const rows = await menuRows();
   const byId = new Map(rows.map((r) => [r.id, r]));
 
   const incoming = Array.isArray(body.items) ? (body.items as { id?: string; qty?: number }[]) : [];
+  if (incoming.length > 40) return json({ error: "Too many items in one order." }, 400);
   const items = [];
+  const seen = new Set<string>();
   for (const raw of incoming) {
+    if (raw?.id && seen.has(String(raw.id))) continue;
+    if (raw?.id) seen.add(String(raw.id));
     const row = raw?.id ? byId.get(raw.id) : undefined;
     if (!row || row.available === false) continue;
     const qty = Math.max(1, Math.min(99, Number(raw?.qty) || 0));
@@ -289,8 +302,17 @@ async function createOrder(body: Record<string, unknown>) {
   }
   if (!items.length) return json({ error: "Your basket is empty." }, 400);
 
-  const customerName = String(body.customerName ?? "").trim();
-  const phone = String(body.phone ?? "").trim();
+  const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+  body = {
+    ...body,
+    email: clip(body.email, 120),
+    address: clip(body.address, 300),
+    notes: clip(body.notes, 500),
+    date: clip(body.date, 20),
+    slot: clip(body.slot, 40),
+  };
+  const customerName = clip(body.customerName, 80);
+  const phone = clip(body.phone, 30);
   const fulfilment = body.fulfilment === "pickup" ? "pickup" : "delivery";
   if (!customerName || !phone) return json({ error: "Name and phone are required." }, 400);
   if (fulfilment === "delivery" && !String(body.address ?? "").trim()) {
@@ -305,6 +327,31 @@ async function createOrder(body: Record<string, unknown>) {
   }
   if (subtotal < MINIMUM_ORDER) {
     return json({ error: `Minimum order is ${MINIMUM_ORDER} EGP.` }, 400);
+  }
+
+  // Spam guard and double-tap guard (one cheap read of the last 10 minutes).
+  const since = new Date(Date.now() - 10 * 60_000).toISOString();
+  const recentRes = await rest(
+    `orders?select=id,order_number,phone,total,items,created_at&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=60`,
+  );
+  if (recentRes.ok) {
+    const recent = (await recentRes.json()) as Record<string, unknown>[];
+    const sig = JSON.stringify(items.map((i) => [i.id, i.qty]).sort());
+    const dupe = recent.find(
+      (r) =>
+        r.phone === phone &&
+        Date.now() - new Date(String(r.created_at)).getTime() < 90_000 &&
+        JSON.stringify(((r.items as { id: string; qty: number }[]) ?? []).map((i) => [i.id, i.qty]).sort()) === sig,
+    );
+    if (dupe) {
+      const full = await rest(`orders?select=*&id=eq.${encodeURIComponent(String(dupe.id))}&limit=1`);
+      const [row] = full.ok ? ((await full.json()) as Record<string, unknown>[]) : [];
+      if (row) return json({ order: rowToOrder(row), duplicate: true }, 200);
+    }
+    const samePhone = recent.filter((r) => r.phone === phone).length;
+    if (samePhone >= 5 || recent.length >= 50) {
+      return json({ error: "We are getting a lot of orders right now. Please try again in a few minutes." }, 429);
+    }
   }
 
   // Stock: one atomic database call reserves every tracked item, so two
@@ -326,8 +373,15 @@ async function createOrder(body: Record<string, unknown>) {
     );
   }
 
+  let orderNumber: string;
+  try {
+    orderNumber = await nextOrderNumber();
+  } catch (err) {
+    await releaseStock(stockLine);
+    throw err;
+  }
   const order = {
-    order_number: await nextOrderNumber(),
+    order_number: orderNumber,
     status: "new",
     customer_name: customerName,
     phone,
@@ -471,6 +525,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
 
     // /orders
     if (segments[0] === "orders" && segments.length === 1 && req.method === "POST") {
+      if (Number(req.headers.get("content-length") ?? 0) > 30_000) return json({ error: "Request too large" }, 413);
       return await createOrder((await req.json().catch(() => ({}))) as Record<string, unknown>);
     }
 
@@ -492,7 +547,9 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         );
         if (!res.ok) throw new Error(`order read failed: ${res.status}`);
         const rows = (await res.json()) as Record<string, unknown>[];
-        if (!rows.length) return json({ error: "Not found" }, 404);
+        // The order id (a random UUID) is the key: order numbers are guessable.
+        const key = url.searchParams.get("key") ?? "";
+        if (!rows.length || !key || String(rows[0].id) !== key) return json({ error: "Not found" }, 404);
         return json({ order: rowToOrder(rows[0]) });
       }
 

@@ -14,6 +14,7 @@ export function OrderLookup({ locale }: { locale: Locale }) {
   const d = t(locale);
   const params = useSearchParams();
   const number = params.get("no") ?? "";
+  const key = params.get("k") ?? "";
   const [order, setOrder] = useState<Order | null>(null);
   const [state, setState] = useState<"loading" | "found" | "missing">("loading");
 
@@ -25,7 +26,7 @@ export function OrderLookup({ locale }: { locale: Locale }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(apiUrl(`/api/orders/${encodeURIComponent(number)}`), {
+        const res = await fetch(apiUrl(`/api/orders/${encodeURIComponent(number)}?key=${encodeURIComponent(key)}`), {
           cache: "no-store",
         });
         if (!res.ok) throw new Error("not found");
@@ -40,7 +41,7 @@ export function OrderLookup({ locale }: { locale: Locale }) {
     return () => {
       cancelled = true;
     };
-  }, [number]);
+  }, [number, key]);
 
   if (state === "loading") {
     return (

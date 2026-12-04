@@ -7,13 +7,14 @@ import type { OrderStatus } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ orderNumber: string }> },
 ) {
   const { orderNumber } = await params;
   try {
     const order = await getOrderByNumber(decodeURIComponent(orderNumber));
-    if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const key = new URL(request.url).searchParams.get("key") ?? "";
+    if (!order || !key || order.id !== key) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ order });
   } catch (err) {
     console.error("order lookup failed", err);
