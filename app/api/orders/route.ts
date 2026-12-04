@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     }
     if (!phone) {
       return NextResponse.json(
-        { error: "Enter a valid Egyptian mobile number", code: "phone" },
+        { error: "Enter a valid phone number", code: "phone" },
         { status: 400 },
       );
     }
