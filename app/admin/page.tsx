@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MenuItem } from "@/lib/menu";
 import { apiUrl, authHeaders, setToken } from "@/lib/api";
 import { menu as staticMenu } from "@/lib/menu";
@@ -57,6 +57,105 @@ export default function AdminPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /* ---- new-order alert: banner, sound, tab title ---- */
+  const [newOrders, setNewOrders] = useState<Order[]>([]);
+  const [soundOn, setSoundOn] = useState(true);
+  const seen = useRef<Set<string> | null>(null);
+  const audio = useRef<AudioContext | null>(null);
+  const soundRef = useRef(true);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("velora-admin-sound");
+    if (saved === "off") {
+      setSoundOn(false);
+      soundRef.current = false;
+    }
+    // Browsers only allow sound after a tap on the page, so unlock on the first one.
+    const unlock = () => {
+      try {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!audio.current) audio.current = new Ctx();
+        void audio.current.resume();
+      } catch {
+        /* no audio support */
+      }
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  function ding() {
+    const ctx = audio.current;
+    if (!ctx || !soundRef.current) return;
+    const tones = [880, 1175, 880, 1175, 880, 1175];
+    tones.forEach((hz, i) => {
+      const t = ctx.currentTime + i * 0.28;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  function toggleSound() {
+    const next = !soundOn;
+    setSoundOn(next);
+    soundRef.current = next;
+    window.localStorage.setItem("velora-admin-sound", next ? "on" : "off");
+    if (next) window.setTimeout(ding, 50);
+  }
+
+  // Remember what is already on the list, then every 30 seconds look for orders we have not seen.
+  useEffect(() => {
+    if (!authed) {
+      seen.current = null;
+      return;
+    }
+    if (!seen.current) seen.current = new Set(orders.map((o) => o.orderNumber));
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(apiUrl("/api/orders"), { cache: "no-store", headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list: Order[] = data.orders ?? [];
+        const known = seen.current ?? new Set<string>();
+        const fresh = list.filter((o) => !known.has(o.orderNumber));
+        if (fresh.length) {
+          fresh.forEach((o) => known.add(o.orderNumber));
+          seen.current = known;
+          setNewOrders((prev) => [...fresh, ...prev]);
+          ding();
+        }
+        setOrders(list);
+      } catch {
+        /* try again next time */
+      }
+    }, 30000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authed]);
+
+  // Orders loaded by Refresh or a status change count as seen, so they do not ring later.
+  useEffect(() => {
+    if (!authed || !seen.current) return;
+    orders.forEach((o) => seen.current?.add(o.orderNumber));
+  }, [orders, authed]);
+
+  useEffect(() => {
+    const n = orders.filter((o) => o.status === "new").length;
+    document.title = authed && n > 0 ? `(${n}) New orders · Velora Admin` : "Velora Admin";
+  }, [orders, authed]);
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
@@ -164,6 +263,9 @@ export default function AdminPage() {
       <div className="admin-top">
         <h1>Velora Admin</h1>
         <div className="admin-top__actions">
+          <button className="admin-btn" onClick={toggleSound} aria-pressed={soundOn}>
+            {soundOn ? "Sound on" : "Sound off"}
+          </button>
           <button className="admin-btn" onClick={() => void load()}>
             {loading ? "Refreshing…" : "Refresh"}
           </button>
@@ -174,6 +276,30 @@ export default function AdminPage() {
       </div>
 
       <div className="admin-body">
+        {newOrders.length ? (
+          <div className="new-order-banner" role="alert">
+            <div>
+              <strong>
+                {newOrders.length === 1 ? "New order" : `${newOrders.length} new orders`}
+              </strong>
+              {": "}
+              {newOrders
+                .slice(0, 3)
+                .map((o) => `${o.orderNumber} · ${o.customerName} · ${egp(o.total)}`)
+                .join("  |  ")}
+            </div>
+            <button
+              className="admin-btn"
+              onClick={() => {
+                setNewOrders([]);
+                setTab("orders");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              Got it
+            </button>
+          </div>
+        ) : null}
         <div className="banner">
           {mode === "supabase"
             ? "Connected to Supabase."

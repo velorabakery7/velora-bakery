@@ -2043,3 +2043,21 @@ textarea {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+.new-order-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem 1.1rem;
+  background: #f6e7bf;
+  border: 1px solid #d9b45a;
+  border-radius: var(--radius);
+  color: #4a1220;
+  font-size: 0.92rem;
+  animation: new-order-pulse 1.6s ease-in-out 3;
+}
+@keyframes new-order-pulse {
+  50% { background: #fbf0d4; }
+}
