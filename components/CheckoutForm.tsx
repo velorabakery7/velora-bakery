@@ -37,6 +37,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [phoneTouched, setPhoneTouched] = useState(false);
   // Order summary starts folded so the form is the first thing she sees.
   const [summaryOpen, setSummaryOpen] = useState(false);
   // Ids of required fields left empty after pressing Place order.
@@ -48,8 +49,10 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   const total = sub + deliveryFee;
   const belowMinimum = sub > 0 && sub < site.delivery.minimumOrder;
   const isInvalid = (id: string) => invalid.includes(id);
+  // Live phone check: once she has left the field, a non-empty invalid number shows its error right away.
+  const phoneShowsError = phoneTouched && form.phone.trim() !== "" && !normalizeEgPhone(form.phone);
   const fieldClass = (id: string, extra = "") =>
-    ["field", extra, isInvalid(id) ? "field--invalid" : ""].filter(Boolean).join(" ");
+    ["field", extra, isInvalid(id) || (id === "phone" && phoneShowsError) ? "field--invalid" : ""].filter(Boolean).join(" ");
 
   function update(key: keyof typeof form, value: string) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -233,16 +236,24 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                 id="phone"
                 value={form.phone}
                 onChange={(e) =>
-                  update("phone", e.target.value.replace(/[^\d\u0660-\u0669\u06F0-\u06F9+\s-]/g, ""))
+                  update(
+                    "phone",
+                    e.target.value
+                      .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+                      .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
+                      .replace(/\D/g, "")
+                      .slice(0, 14),
+                  )
                 }
+                onBlur={() => setPhoneTouched(true)}
                 inputMode="tel"
                 autoComplete="tel"
                 dir="ltr"
                 placeholder="01x xxx xxxx"
-                aria-invalid={isInvalid("phone")}
+                aria-invalid={isInvalid("phone") || phoneShowsError}
                 required
               />
-              {isInvalid("phone") ? (
+              {isInvalid("phone") || phoneShowsError ? (
                 <p className="field__error">
                   {form.phone.trim() ? d.checkout.phoneInvalid : d.checkout.requiredField}
                 </p>
