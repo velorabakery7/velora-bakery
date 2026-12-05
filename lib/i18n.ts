@@ -37,7 +37,7 @@ export const dict = {
       eyebrow: "Our story",
       title: "Started with one croissant",
       body: [
-        "Velora began as a home oven, a marble slab and a stubborn obsession with croissant lamination. What started as weekend baking for friends turned into a counter in Sidi Gaber.",
+        "Velora began as a home oven, a marble slab and a stubborn obsession with croissant lamination. What started as weekend baking for friends turned into a counter in Smouha.",
         "We still work the same way: French butter, long cold rests, no shortcuts, and a bake schedule that starts at four in the morning.",
       ],
       quote: "“If it isn't good enough to give to a friend, it doesn't go in the case.”",
@@ -47,13 +47,13 @@ export const dict = {
       title: "How it works",
       steps: [
         { title: "Choose your bakes", body: "Browse the menu and add what you like to your basket." },
-        { title: "Pick delivery or pickup", body: "We deliver across Alexandria, or you can collect from The Courtyard." },
+        { title: "Pick delivery or pickup", body: "We deliver across Alexandria, or you can collect from us in Smouha." },
         { title: "We confirm on the phone", body: "We call to confirm your order and the exact time before baking." },
       ],
     },
     visit: {
       eyebrow: "Visit",
-      title: "Find us in Sidi Gaber",
+      title: "Find us in Smouha",
       hours: "Opening hours",
       address: "Address",
       directions: "Get directions",
@@ -232,7 +232,7 @@ export const dict = {
       eyebrow: "حكايتنا",
       title: "بدأت بكرواسون واحد",
       body: [
-        "ڤيلورا بدأت بفرن في البيت وقطعة رخام وإصرار على توريق الكرواسون. اللي بدأ خبز ويكند للأصحاب بقى فاترينة في سيدي جابر.",
+        "ڤيلورا بدأت بفرن في البيت وقطعة رخام وإصرار على توريق الكرواسون. اللي بدأ خبز ويكند للأصحاب بقى فاترينة في سموحة.",
         "ولحد دلوقتي بنشتغل بنفس الطريقة: زبدة فرنساوي، راحة طويلة في التلاجة، بدون اختصارات، وخبز بيبدأ الساعة ٤ الفجر.",
       ],
       quote: "«لو مش حلو كفاية إنك تديه لصاحبك، ميتحطش في الفاترينة.»",
@@ -242,13 +242,13 @@ export const dict = {
       title: "إزاي تطلبي",
       steps: [
         { title: "اختاري المخبوزات", body: "اتفرجي على المنيو وضيفي اللي يعجبك في السلة." },
-        { title: "توصيل ولا استلام", body: "بنوصّل في الإسكندرية، أو تستلمي من الكورت يارد." },
+        { title: "توصيل ولا استلام", body: "بنوصّل في الإسكندرية، أو تستلمي من عندنا في سموحة." },
         { title: "بنأكد بالتليفون", body: "بنكلمك نأكد الطلب والميعاد بالظبط قبل الخبز." },
       ],
     },
     visit: {
       eyebrow: "زورونا",
-      title: "تلاقينا في سيدي جابر",
+      title: "تلاقينا في سموحة",
       hours: "مواعيد العمل",
       address: "العنوان",
       directions: "الطريق",
