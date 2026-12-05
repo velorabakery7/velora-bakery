@@ -136,7 +136,7 @@ export const dict = {
       areaRequired: "Please choose your area.",
       minError: "Minimum order is",
       feeNote: "Delivery fee depends on your area",
-      pickupNote: "Pickup from The Courtyard, Sidi Gaber.",
+      pickupNote: "Pickup from Smouha.",
     },
     confirm: {
       title: "Thank you",
@@ -331,7 +331,7 @@ export const dict = {
       areaRequired: "اختاري منطقتك.",
       minError: "أقل طلب",
       feeNote: "رسوم التوصيل حسب المنطقة",
-      pickupNote: "الاستلام من الكورت يارد، سيدي جابر.",
+      pickupNote: "الاستلام من سموحة.",
     },
     confirm: {
       title: "شكراً",
