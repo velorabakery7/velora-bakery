@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   },
   description:
     "Hand-laminated croissants, signature bakes and small-batch tarts, baked fresh every morning in Alexandria. Order for delivery or pickup.",
-  metadataBase: new URL("https://velora.example.com"),
+  metadataBase: new URL("https://velorabakery.com"),
   openGraph: {
     title: "Velora Bakery — Artisan Bakes & Sweet Comforts",
     description:
