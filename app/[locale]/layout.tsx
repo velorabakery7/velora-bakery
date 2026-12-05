@@ -3,11 +3,11 @@ import { CartProvider } from "@/components/CartProvider";
 import { CartDrawer } from "@/components/CartDrawer";
 import { Chrome } from "@/components/Chrome";
 import { LocaleHtml } from "@/components/LocaleHtml";
-import { isLocale, t } from "@/lib/i18n";
+import { LOCALES_TO_BUILD, isLocale, t } from "@/lib/i18n";
 import { menu as staticMenu } from "@/lib/menu";
 
 export function generateStaticParams() {
-  return [{ locale: "en" }, { locale: "ar" }];
+  return LOCALES_TO_BUILD;
 }
 
 export default async function LocaleLayout({

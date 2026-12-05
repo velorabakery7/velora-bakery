@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckoutForm } from "@/components/CheckoutForm";
 import { Arrow, Leaf } from "@/components/icons";
-import { isLocale, otherLocale, t } from "@/lib/i18n";
+import { ENGLISH_ONLY, isLocale, otherLocale, t } from "@/lib/i18n";
 import { getMenu } from "@/lib/store";
 
 export async function generateMetadata({
@@ -39,9 +39,11 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
               <Arrow size={14} />
               {d.checkout.backToBasket}
             </Link>
-            <Link className="lang-btn" href={`/${other}/checkout`} aria-label={d.langLabel}>
-              {d.langLabel}
-            </Link>
+            {!ENGLISH_ONLY && (
+              <Link className="lang-btn" href={`/${other}/checkout`} aria-label={d.langLabel}>
+                {d.langLabel}
+              </Link>
+            )}
           </div>
         </div>
       </div>

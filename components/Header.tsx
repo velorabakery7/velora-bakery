@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { t, otherLocale } from "@/lib/i18n";
+import { t, otherLocale, ENGLISH_ONLY } from "@/lib/i18n";
 import type { Locale } from "@/lib/site";
 import { useCart } from "./CartProvider";
 import { Basket, Burger, Close, Leaf } from "./icons";
@@ -50,9 +50,11 @@ export function Header({ locale }: { locale: Locale }) {
         </nav>
 
         <div className="header__actions">
-          <Link className="lang-btn" href={langHref} aria-label={d.langLabel}>
-            {d.langLabel}
-          </Link>
+          {!ENGLISH_ONLY && (
+            <Link className="lang-btn" href={langHref} aria-label={d.langLabel}>
+              {d.langLabel}
+            </Link>
+          )}
           <button
             className="icon-btn cart-btn"
             onClick={() => setOpen(true)}

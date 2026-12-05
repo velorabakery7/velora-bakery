@@ -435,7 +435,7 @@ async function createOrder(input: Record<string, unknown>) {
     subtotal,
     delivery_fee: fee ?? 0,
     total: subtotal + (fee ?? 0),
-    locale: body.locale === "ar" ? "ar" : "en",
+    locale: "en", // English only for now (was: body.locale === "ar" ? "ar" : "en")
   };
 
   const res = await rest("orders", {

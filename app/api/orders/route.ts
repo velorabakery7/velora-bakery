@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       subtotal,
       deliveryFee,
       total: subtotal + deliveryFee,
-      locale: body?.locale === "ar" ? "ar" : "en",
+      locale: "en", // English only for now (was: body?.locale === "ar" ? "ar" : "en")
     };
 
     await createOrder(order);

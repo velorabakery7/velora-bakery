@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { isLocale, t } from "@/lib/i18n";
+import { LOCALES_TO_BUILD, isLocale, t } from "@/lib/i18n";
 import { OrderLookup } from "@/components/OrderLookup";
 
 export function generateStaticParams() {
-  return [{ locale: "en" }, { locale: "ar" }];
+  return LOCALES_TO_BUILD;
 }
 
 export default async function OrderPage({ params }: { params: Promise<{ locale: string }> }) {

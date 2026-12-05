@@ -19,9 +19,6 @@ export default function RootPage() {
         </p>
         <a className="btn" href="/en">
           English
-        </a>{" "}
-        <a className="btn btn--outline" href="/ar">
-          العربية
         </a>
       </div>
       <script

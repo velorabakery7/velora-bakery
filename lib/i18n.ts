@@ -423,3 +423,11 @@ export function formatPrice(value: number, locale: Locale) {
 export function isLocale(value: string): value is Locale {
   return value === "en" || value === "ar";
 }
+
+/**
+ * The client chose English only (5 Dec 2026). Arabic strings stay in this file.
+ * To bring Arabic back: set this to false, and remove the /ar redirect in
+ * functions/_middleware.ts.
+ */
+export const ENGLISH_ONLY = true;
+export const LOCALES_TO_BUILD = ENGLISH_ONLY ? [{ locale: "en" }] : [{ locale: "en" }, { locale: "ar" }];
