@@ -170,7 +170,7 @@ async function turnstileOk(token: string, ip: string): Promise<boolean> {
   }
 }
 
-/** At most 10 orders per hour from one address, on top of the phone and global guards. */
+/** At most 30 orders per hour from one address, on top of the phone and global guards. */
 const ORDERS_PER_HOUR = 30;
 
 async function orderThrottled(ip: string): Promise<boolean> {
