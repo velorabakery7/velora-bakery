@@ -26,7 +26,7 @@ async function turnstileOk(token: string, ip: string): Promise<boolean> {
   }
 }
 
-const ORDERS_PER_HOUR = 10;
+const ORDERS_PER_HOUR = 30;
 
 type IncomingItem = { id?: string; qty?: number };
 
