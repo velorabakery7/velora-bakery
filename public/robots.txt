@@ -1,3 +1,2 @@
 User-agent: *
-Disallow: /manage-rm7o1ujqb263shj8
-Disallow: /manage-rm7o1ujqb263shj8/
+Allow: /

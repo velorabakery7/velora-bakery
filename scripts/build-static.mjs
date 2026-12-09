@@ -49,8 +49,8 @@ const PRIVATE_DIR = readdirSync("app", { withFileTypes: true }).find(
 if (PRIVATE_DIR) {
   const OUT = "out";
   const PRIVATE_OUT = join(OUT, PRIVATE_DIR);
-  // These two name the path on purpose (a crawler rule and response headers).
-  const ALLOWED = new Set([join(OUT, "_headers"), join(OUT, "robots.txt")]);
+  // The headers file names the path on purpose: that is how the rule is applied.
+  const ALLOWED = new Set([join(OUT, "_headers")]);
 
   const walk = (dir, fn) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
