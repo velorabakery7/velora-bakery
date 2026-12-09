@@ -12,13 +12,13 @@ cp .env.example .env.local     # then edit the values
 npm run dev                    # http://localhost:3000
 ```
 
-Admin: http://localhost:3000/admin — the password is `ADMIN_PASSWORD` from `.env.local` (default in development: `velora-admin`).
+Admin: http://localhost:3000/manage-rm7o1ujqb263shj8 — the password is `ADMIN_PASSWORD` from `.env.local` (default in development: `velora-admin`).
 
 ## Environment variables
 
 | Variable | What it is |
 | --- | --- |
-| `ADMIN_PASSWORD` | Password for `/admin`. Change it before going live. |
+| `ADMIN_PASSWORD` | Password for `/manage-rm7o1ujqb263shj8`. Change it before going live. |
 | `ADMIN_SESSION_SECRET` | Any long random string. Signs the admin cookie. |
 | `SUPABASE_URL` | `https://<project-ref>.supabase.co` — copy it with the dashboard's Copy button, don't retype it. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key. Server-side only. Never expose it to the browser. |
@@ -40,7 +40,7 @@ The live site is on Cloudflare Pages. See DEPLOY.md.
 
 | What | Where |
 | --- | --- |
-| Menu items, prices, descriptions, images | `lib/menu.ts` (and `/admin` → Menu for price/availability after launch) |
+| Menu items, prices, descriptions, images | `lib/menu.ts` (and the admin page → Menu for price/availability after launch) |
 | Address, hours, delivery fee, minimum order, areas, socials | `lib/site.ts` |
 | English copy | `lib/i18n.ts` → `en` |
 | Arabic copy | `lib/i18n.ts` → `ar` |

@@ -16,7 +16,7 @@ to Supabase.
 - Environment variables (Settings -> Environment variables):
   - `SUPABASE_URL` = https://ydajxejjmovvebghvddz.supabase.co
   - `SUPABASE_SERVICE_ROLE_KEY` (Supabase dashboard -> Settings -> API keys -> service_role)
-  - `ADMIN_PASSWORD` (the /admin password)
+  - `ADMIN_PASSWORD` (the admin page password)
   - `ADMIN_SESSION_SECRET` (any long random string)
   - `RESEND_API_KEY`, `ORDER_EMAIL_TO`, `ORDER_EMAIL_FROM` once order email is set up
 
