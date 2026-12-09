@@ -202,3 +202,22 @@ export async function updateMenuItem(
   current[id] = { ...current[id], ...patch };
   await writeJson(menuFile, current);
 }
+
+/* ---------------------- order attempt throttle ---------------------- */
+/* One row per order attempt, so the API can cap orders per address per hour.
+   Same table the Cloudflare Pages Function uses. */
+
+export async function countOrderAttempts(ip: string, sinceIso: string): Promise<number> {
+  if (!usingSupabase) return 0;
+  const { count } = await db()
+    .from("order_attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("ip", ip)
+    .gte("created_at", sinceIso);
+  return count ?? 0;
+}
+
+export async function recordOrderAttempt(ip: string): Promise<void> {
+  if (!usingSupabase) return;
+  await db().from("order_attempts").insert({ ip });
+}

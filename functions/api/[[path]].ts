@@ -27,6 +27,7 @@ type Env = {
   RESEND_API_KEY?: string;
   ORDER_EMAIL_TO?: string;
   ORDER_EMAIL_FROM?: string;
+  TURNSTILE_SECRET?: string;
 };
 
 // Filled at the start of each request from context.env. Every request in an
@@ -142,6 +143,48 @@ async function verifyToken(token: string | null): Promise<boolean> {
 async function isAdmin(req: Request): Promise<boolean> {
   const auth = req.headers.get("authorization") ?? "";
   if (auth.toLowerCase().startsWith("bearer ")) return await verifyToken(auth.slice(7).trim());
+  return false;
+}
+
+/* ------------------------------ abuse guards ------------------------------ */
+
+/**
+ * Cloudflare Turnstile: the order form sends a token, Cloudflare says whether
+ * it is real. Without TURNSTILE_SECRET (local runs) the check is skipped.
+ */
+async function turnstileOk(token: string, ip: string): Promise<boolean> {
+  const secret = CFG.TURNSTILE_SECRET ?? "";
+  if (!secret) return true;
+  if (!token) return false;
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: new URLSearchParams({ secret, response: token, remoteip: ip }),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return data.success === true;
+  } catch (err) {
+    console.error("turnstile check failed", err);
+    return false;
+  }
+}
+
+/** At most 10 orders per hour from one address, on top of the phone and global guards. */
+const ORDERS_PER_HOUR = 10;
+
+async function orderThrottled(ip: string): Promise<boolean> {
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const res = await rest(
+    `order_attempts?select=id&ip=eq.${encodeURIComponent(ip)}&created_at=gte.${encodeURIComponent(since)}&limit=${ORDERS_PER_HOUR}`,
+  );
+  const used = res.ok ? ((await res.json()) as unknown[]).length : 0;
+  if (used >= ORDERS_PER_HOUR) return true;
+  // Record the attempt and let the table stay small.
+  await rest("order_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
+  await rest(`order_attempts?created_at=lt.${encodeURIComponent(since)}`, { method: "DELETE" }).catch(
+    () => undefined,
+  );
   return false;
 }
 
@@ -587,7 +630,27 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
     // /orders
     if (segments[0] === "orders" && segments.length === 1 && req.method === "POST") {
       if (Number(req.headers.get("content-length") ?? 0) > 30_000) return json({ error: "Request too large" }, 413);
-      return await createOrder((await req.json().catch(() => ({}))) as Record<string, unknown>);
+      const payload = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      const ip = (req.headers.get("cf-connecting-ip") ?? "unknown").slice(0, 64);
+      if (!(await turnstileOk(String(payload.turnstileToken ?? ""), ip))) {
+        return json(
+          {
+            error: "We could not confirm you are a person. Please try again.",
+            code: "captcha",
+          },
+          400,
+        );
+      }
+      if (await orderThrottled(ip)) {
+        return json(
+          {
+            error: "Too many orders from this connection. Please try again in a little while.",
+            code: "throttle",
+          },
+          429,
+        );
+      }
+      return await createOrder(payload);
     }
 
     if (segments[0] === "orders" && segments.length === 1 && req.method === "GET") {

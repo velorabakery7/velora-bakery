@@ -2,16 +2,65 @@ import { normalizeEgPhone } from "@/lib/phone";
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { createOrder, getMenu, listOrders, nextOrderNumber, usingSupabase } from "@/lib/store";
+import { countOrderAttempts, recordOrderAttempt } from "@/lib/store";
 import type { Order, OrderItem } from "@/lib/types";
 import { site } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
+
+/** Cloudflare Turnstile: the order form sends a token, Cloudflare says whether it is real. */
+async function turnstileOk(token: string, ip: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET?.trim();
+  if (!secret) return true;
+  if (!token) return false;
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: new URLSearchParams({ secret, response: token, remoteip: ip }),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return data.success === true;
+  } catch {
+    return false;
+  }
+}
+
+const ORDERS_PER_HOUR = 10;
 
 type IncomingItem = { id?: string; qty?: number };
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+
+    // Bot check and per-address throttle, before anything is read or written.
+    const ip = (
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for") ??
+      "unknown"
+    )
+      .split(",")[0]
+      .trim()
+      .slice(0, 64);
+    if (!(await turnstileOk(String(body?.turnstileToken ?? ""), ip))) {
+      return NextResponse.json(
+        { error: "We could not confirm you are a person. Please try again.", code: "captcha" },
+        { status: 400 },
+      );
+    }
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    if ((await countOrderAttempts(ip, hourAgo)) >= ORDERS_PER_HOUR) {
+      return NextResponse.json(
+        {
+          error: "Too many orders from this connection. Please try again in a little while.",
+          code: "throttle",
+        },
+        { status: 429 },
+      );
+    }
+    await recordOrderAttempt(ip).catch(() => undefined);
+
     const menu = await getMenu();
 
     const rawItems: IncomingItem[] = Array.isArray(body?.items) ? body.items : [];

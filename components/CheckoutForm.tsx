@@ -1,9 +1,10 @@
 "use client";
 
 import { normalizeEgPhone } from "@/lib/phone";
+import { loadTurnstile, renderTurnstile, resetTurnstile, turnstileToken } from "@/lib/turnstile";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { t, formatPrice } from "@/lib/i18n";
 import type { MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
@@ -42,6 +43,21 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   const [summaryOpen, setSummaryOpen] = useState(false);
   // Ids of required fields left empty after pressing Place order.
   const [invalid, setInvalid] = useState<string[]>([]);
+  // Turnstile renders into this box. In managed mode it stays out of the way
+  // unless Cloudflare decides a visitor needs a check.
+  const captchaBox = useRef<HTMLDivElement | null>(null);
+  const captchaWidget = useRef<string | null>(null);
+
+  // The form only exists once the basket has loaded, so the widget is mounted
+  // from the box's own ref rather than from a mount effect.
+  const mountCaptcha = useCallback((el: HTMLDivElement | null) => {
+    captchaBox.current = el;
+    if (!el || captchaWidget.current) return;
+    void loadTurnstile().then(() => {
+      if (captchaWidget.current || !captchaBox.current) return;
+      captchaWidget.current = renderTurnstile(captchaBox.current);
+    });
+  }, []);
 
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const zone = site.delivery.zones.find((z) => z.id === form.area);
@@ -97,10 +113,12 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
 
     setBusy(true);
     try {
+      const captcha = await turnstileToken(captchaWidget.current);
       const res = await fetch(apiUrl("/api/orders"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          turnstileToken: captcha,
           customerName: form.name,
           phone,
           email: form.email,
@@ -116,6 +134,12 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data?.code === "captcha" || data?.code === "throttle") {
+          // The check has to be solved again before the next try.
+          resetTurnstile(captchaWidget.current);
+          setBusy(false);
+          throw new Error(String(data.error));
+        }
         if (data?.code === "stock") {
           const name =
             liveMenu.find((m) => m.id === data.itemId)?.name[locale] ?? data.itemName ?? "";
@@ -370,6 +394,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
                 .replace("{more}", formatPrice(site.delivery.minimumOrder - sub, locale))}
             </div>
           ) : null}
+          <div ref={mountCaptcha} className="turnstile-slot" />
           <button className="btn btn--block" type="submit" disabled={busy || belowMinimum}>
             {busy ? d.checkout.placing : d.checkout.place}
           </button>

@@ -45,6 +45,12 @@ export const site = {
   },
   currency: "EGP",
   /**
+   * Cloudflare Turnstile, protecting the order form from bots. The site key is
+   * public by design; the matching secret lives only in the host's environment
+   * variables (TURNSTILE_SECRET) and is checked server-side in the order API.
+   */
+  turnstileSiteKey: "0x4AAAAAAGn9DuNSllo1V18Z",
+  /**
    * Customer reviews. The brand brief asks for no invented reviews, so this
    * starts empty and the section stays hidden. Fill it in with real quotes:
    * { name: "Nour", text: { en: "...", ar: "..." }, source: "Instagram" }
