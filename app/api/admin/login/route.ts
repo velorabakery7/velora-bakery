@@ -12,10 +12,10 @@ export async function POST(request: Request) {
   }
 
   const token = createToken();
-  const response = NextResponse.json({ ok: true, token });
+  const response = NextResponse.json({ ok: true });
   response.cookies.set(ADMIN_COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 12,

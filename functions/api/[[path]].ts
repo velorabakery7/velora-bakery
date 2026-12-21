@@ -11,8 +11,8 @@ import { normalizeEgPhone } from "../../lib/phone";
 //   GET    /api/orders               admin: all orders
 //   PATCH  /api/orders/<number>      admin: change status
 //   PATCH  /api/menu                 admin: change price / availability / names
-//   POST   /api/admin/login          { password } -> { token }
-//   POST   /api/admin/logout         no-op, the client drops the token
+//   POST   /api/admin/login          { password } -> HttpOnly session cookie
+//   POST   /api/admin/logout         clears the session cookie
 //
 // Secrets (Pages project -> Settings -> Environment variables):
 // SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ADMIN_PASSWORD,
@@ -53,16 +53,16 @@ const STATUSES = [
 ];
 
 
+// The admin session travels in an HttpOnly cookie, so the API must be same-origin
+// and no wildcard CORS is granted. Responses carry customer data: never cache them.
 const CORS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+  "Cache-Control": "no-store",
 };
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, "Content-Type": "application/json" },
+    headers: { ...CORS, "Content-Type": "application/json", ...extra },
   });
 }
 
@@ -140,10 +140,31 @@ async function verifyToken(token: string | null): Promise<boolean> {
   return Number(payload) > Date.now();
 }
 
+/** The admin session cookie. HttpOnly, so page scripts can never read it. */
+const ADMIN_COOKIE = "velora_admin";
+const ADMIN_COOKIE_AGE = 12 * 3600; // seconds, matches createToken(12)
+
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function sessionCookie(token: string, maxAge: number): string {
+  return `${ADMIN_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+}
+
 async function isAdmin(req: Request): Promise<boolean> {
-  const auth = req.headers.get("authorization") ?? "";
-  if (auth.toLowerCase().startsWith("bearer ")) return await verifyToken(auth.slice(7).trim());
-  return false;
+  return await verifyToken(readCookie(req, ADMIN_COOKIE));
 }
 
 /* ------------------------------ abuse guards ------------------------------ */
@@ -585,10 +606,13 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
         return json({ error: "Wrong password" }, 401);
       }
-      return json({ ok: true, token: await createToken() });
+      const token = await createToken();
+      return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token, ADMIN_COOKIE_AGE) });
     }
 
-    if (segments[0] === "admin" && segments[1] === "logout") return json({ ok: true });
+    if (segments[0] === "admin" && segments[1] === "logout") {
+      return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
+    }
 
     // /menu
     if (segments[0] === "menu" && req.method === "GET") {
