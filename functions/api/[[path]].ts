@@ -23,6 +23,7 @@ type Env = {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_PASSWORD_HASH?: string;
   ADMIN_SESSION_SECRET?: string;
   RESEND_API_KEY?: string;
   ORDER_EMAIL_TO?: string;
@@ -97,12 +98,89 @@ async function menuRows(): Promise<MenuRow[]> {
 
 /* ------------------------------- tokens ------------------------------- */
 
-function adminPassword(): string {
-  return CFG.ADMIN_PASSWORD ?? "velora-admin";
+/**
+ * The admin password. No fallback on purpose: if it is not configured the
+ * login refuses instead of guessing a default.
+ */
+function adminPassword(): string | null {
+  const value = CFG.ADMIN_PASSWORD ?? "";
+  return value.length ? value : null;
 }
 
-function sessionSecret(): string {
-  return CFG.ADMIN_SESSION_SECRET ?? adminPassword();
+/** Optional pre-hashed password: pbkdf2$sha256$<iterations>$<salt b64>$<hash b64>. */
+function passwordHash(): string | null {
+  const value = CFG.ADMIN_PASSWORD_HASH ?? "";
+  return value.length ? value : null;
+}
+
+/**
+ * Signing key for the session cookie. No fallback to the password: a session
+ * signed with the password would make one leak worth two.
+ */
+function sessionSecret(): string | null {
+  const value = CFG.ADMIN_SESSION_SECRET ?? "";
+  return value.length ? value : null;
+}
+
+function b64ToBytes(text: string): Uint8Array<ArrayBuffer> | null {
+  try {
+    const bin = atob(text);
+    const buffer = new ArrayBuffer(bin.length);
+    const out = new Uint8Array(buffer);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function sha256(text: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+/** Length-independent, branch-free comparison of two byte strings. */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  let diff = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0;
+}
+
+async function pbkdf2Matches(input: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 5 || parts[0] !== "pbkdf2" || parts[1] !== "sha256") return false;
+  const iterations = Number(parts[2]);
+  if (!Number.isFinite(iterations) || iterations < 10000) return false;
+  const salt = b64ToBytes(parts[3]);
+  const expected = b64ToBytes(parts[4]);
+  if (!salt || !expected || !expected.length) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(input), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    key,
+    expected.length * 8,
+  );
+  return sameBytes(new Uint8Array(bits), expected);
+}
+
+/**
+ * Constant-time password check. Compares digests rather than the raw strings,
+ * so neither the length nor the position of the first difference can be timed.
+ * Uses the stored hash when one is configured, otherwise the plaintext secret.
+ */
+async function passwordMatches(input: string): Promise<boolean> {
+  if (!input) return false;
+  const hashed = passwordHash();
+  if (hashed) return await pbkdf2Matches(input, hashed);
+  const plain = adminPassword();
+  if (!plain) return false;
+  const [a, b] = await Promise.all([sha256(input), sha256(plain)]);
+  return sameBytes(a, b);
+}
+
+/** True only when the login is fully configured; otherwise it must refuse. */
+function adminLoginConfigured(): boolean {
+  return Boolean(sessionSecret()) && Boolean(adminPassword() ?? passwordHash());
 }
 
 function b64url(bytes: Uint8Array): string {
@@ -111,10 +189,12 @@ function b64url(bytes: Uint8Array): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function sign(payload: string): Promise<string> {
+async function sign(payload: string): Promise<string | null> {
+  const secret = sessionSecret();
+  if (!secret) return null;
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(sessionSecret()),
+    new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
@@ -125,7 +205,9 @@ async function sign(payload: string): Promise<string> {
 
 async function createToken(hours = 12): Promise<string> {
   const expires = String(Date.now() + hours * 3600_000);
-  return `${expires}.${await sign(expires)}`;
+  const signature = await sign(expires);
+  if (!signature) throw new Error("ADMIN_SESSION_SECRET is not configured");
+  return `${expires}.${signature}`;
 }
 
 async function verifyToken(token: string | null): Promise<boolean> {
@@ -133,6 +215,7 @@ async function verifyToken(token: string | null): Promise<boolean> {
   const [payload, signature] = token.split(".");
   if (!payload || !signature) return false;
   const expected = await sign(payload);
+  if (!expected) return false;
   if (expected.length !== signature.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
@@ -164,7 +247,11 @@ function sessionCookie(token: string, maxAge: number): string {
 }
 
 async function isAdmin(req: Request): Promise<boolean> {
-  return await verifyToken(readCookie(req, ADMIN_COOKIE));
+  try {
+    return await verifyToken(readCookie(req, ADMIN_COOKIE));
+  } catch {
+    return false;
+  }
 }
 
 /* ------------------------------ abuse guards ------------------------------ */
@@ -590,6 +677,13 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
     if (segments[0] === "admin" && segments[1] === "login" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       const password = String((body as { password?: string }).password ?? "");
+      // Fail closed before anything else: with no password and no session
+      // secret there is no safe way to sign anyone in, so the login stays shut
+      // rather than guessing a default.
+      if (!adminLoginConfigured()) {
+        console.error("admin login refused: ADMIN_PASSWORD/ADMIN_PASSWORD_HASH or ADMIN_SESSION_SECRET missing");
+        return json({ error: "Admin sign-in is unavailable right now.", code: "unconfigured" }, 503);
+      }
       // Lockout: 5 wrong passwords from one address in 15 minutes pauses that
       // address for the rest of the window. It unlocks by itself; the right
       // address is never locked out for good and nobody else is affected.
@@ -602,7 +696,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       if (failed >= 5) {
         return json({ error: "Too many wrong passwords. Try again in 15 minutes.", code: "locked" }, 429);
       }
-      if (!password || password !== adminPassword()) {
+      if (!(await passwordMatches(password))) {
         await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
         return json({ error: "Wrong password" }, 401);
       }

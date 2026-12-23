@@ -170,7 +170,9 @@ export default function AdminPage() {
       setLoginError(
         res.status === 429
           ? "Too many wrong passwords. Try again in 15 minutes."
-          : "Wrong password. Try again.",
+          : res.status === 503
+            ? "Sign-in is unavailable right now. Please try again later."
+            : "Wrong password. Try again.",
       );
       return;
     }
