@@ -105,12 +105,13 @@ type MenuRow = {
 const CATEGORIES = ["viennoiserie", "signature", "cakes", "tarts", "cookies", "boxes"];
 
 /* ----------------------------- item storage ---------------------------- */
-// One public Storage bucket holds the added items and their photos. Public read
-// is fine: it contains exactly what the menu page already shows.
+// One public Storage bucket holds the photos; the item list and the categories
+// added from the admin form live as JSON files in a private bucket. No database.
 
 const MENU_BUCKET = "menu";
 const DATA_BUCKET = "menu-data";
 const MENU_FILE = "items.json";
+const CATEGORY_FILE = "categories.json";
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -130,30 +131,56 @@ function storageHeaders(extra: Record<string, string> = {}) {
   };
 }
 
-async function readCustomItems(): Promise<MenuRow[]> {
-  // Read with the service key and a cache buster: the public URL is CDN cached,
-  // so a freshly saved item could otherwise be invisible for an hour.
-  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${MENU_FILE}?t=${Date.now()}`), {
+// Read with the service key and a cache buster: a CDN cached copy would
+// otherwise hide a freshly saved file for an hour.
+async function readJsonFile(file: string): Promise<unknown> {
+  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${file}?t=${Date.now()}`), {
     cache: "no-store",
     headers: storageHeaders({ "Cache-Control": "no-cache" }),
   });
-  if (!res.ok) return [];
-  const data = await res.json().catch(() => []);
-  if (!Array.isArray(data)) return [];
-  return (data as MenuRow[]).filter((row) => row && typeof row.id === "string" && !!row.category);
+  if (!res.ok) return null;
+  return await res.json().catch(() => null);
 }
 
-async function writeCustomItems(items: MenuRow[]) {
-  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${MENU_FILE}`), {
+async function writeJsonFile(file: string, data: unknown) {
+  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${file}`), {
     method: "POST",
     headers: storageHeaders({
       "Content-Type": "application/json",
       "x-upsert": "true",
       "cache-control": "no-store",
     }),
-    body: JSON.stringify(items, null, 2),
+    body: JSON.stringify(data, null, 2),
   });
-  if (!res.ok) throw new Error(`menu file write failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`${file} write failed: ${res.status} ${await res.text()}`);
+}
+
+async function readCustomItems(): Promise<MenuRow[]> {
+  const data = await readJsonFile(MENU_FILE);
+  if (!Array.isArray(data)) return [];
+  return (data as MenuRow[]).filter((row) => row && typeof row.id === "string" && !!row.category);
+}
+
+async function writeCustomItems(items: MenuRow[]) {
+  await writeJsonFile(MENU_FILE, items);
+}
+
+type CustomCategory = {
+  id: string;
+  name_en: string;
+  name_ar: string;
+  description_en: string;
+  description_ar: string;
+};
+
+async function readCustomCategories(): Promise<CustomCategory[]> {
+  const data = await readJsonFile(CATEGORY_FILE);
+  if (!Array.isArray(data)) return [];
+  return (data as CustomCategory[]).filter((row) => row && typeof row.id === "string" && !!row.name_en);
+}
+
+async function writeCustomCategories(rows: CustomCategory[]) {
+  await writeJsonFile(CATEGORY_FILE, rows);
 }
 
 async function uploadPhoto(file: File): Promise<string> {
@@ -806,8 +833,9 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
     }
 
     // /menu
-    if (segments[0] === "menu" && req.method === "GET") {
-      return json({ menu: await menuRows() });
+    if (segments[0] === "menu" && segments.length === 1 && req.method === "GET") {
+      const [menu, categories] = await Promise.all([menuRows(), readCustomCategories()]);
+      return json({ menu, categories });
     }
 
     if (segments[0] === "menu" && req.method === "PATCH") {
@@ -869,13 +897,36 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       const nameEn = String(form.get("name_en") ?? "").trim();
       const nameAr = String(form.get("name_ar") ?? "").trim();
       const category = String(form.get("category") ?? "").trim();
+      const newCategoryEn = String(form.get("new_category_name_en") ?? "").trim();
+      const newCategoryAr = String(form.get("new_category_name_ar") ?? "").trim();
+      const newCategoryBlurb = String(form.get("new_category_description") ?? "").trim();
       const descriptionEn = String(form.get("description_en") ?? "").trim();
       const descriptionAr = String(form.get("description_ar") ?? "").trim();
       const badgeRaw = String(form.get("badge") ?? "").trim();
       const price = Number(form.get("price"));
       const photo = form.get("photo");
       if (!nameEn) return json({ error: "Give the item a name." }, 400);
-      if (!CATEGORIES.includes(category)) return json({ error: "Choose a category." }, 400);
+      const categories = await readCustomCategories();
+      let newCategory: CustomCategory | null = null;
+      let categoryId = category;
+      if (category === "__new__") {
+        if (!newCategoryEn) return json({ error: "Give the new category a name." }, 400);
+        let base = slugify(newCategoryEn);
+        const taken = new Set([...CATEGORIES, ...categories.map((row) => row.id)]);
+        let candidate = base;
+        let n = 2;
+        while (taken.has(candidate)) candidate = `${base}-${n++}`;
+        newCategory = {
+          id: candidate,
+          name_en: newCategoryEn,
+          name_ar: newCategoryAr,
+          description_en: newCategoryBlurb,
+          description_ar: "",
+        };
+        categoryId = candidate;
+      } else if (!CATEGORIES.includes(category) && !categories.some((row) => row.id === category)) {
+        return json({ error: "Choose a category." }, 400);
+      }
       if (!Number.isFinite(price) || price <= 0) return json({ error: "Enter a price in EGP." }, 400);
       if (!(photo instanceof File) || !photo.size) return json({ error: "Add a photo." }, 400);
       if (!PHOTO_TYPES[photo.type]) {
@@ -889,11 +940,11 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       if (items.some((row) => row.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
       const item: MenuRow = {
         id,
-        category,
+        category: categoryId,
         name_en: nameEn,
-        name_ar: nameAr || nameEn,
+        name_ar: nameAr,
         description_en: descriptionEn,
-        description_ar: descriptionAr || descriptionEn,
+        description_ar: descriptionAr,
         price: Math.round(price),
         available: true,
         stock_qty: null,
@@ -902,7 +953,33 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         sort: 500,
       };
       await writeCustomItems([...items, item]);
-      return json({ ok: true, item }, 201);
+      if (newCategory) {
+        await writeCustomCategories([...categories, newCategory]);
+      }
+      return json({ ok: true, item, category: newCategory }, 201);
+    }
+
+    // Remove a category added from the admin form, only while it is empty.
+    if (segments[0] === "menu" && segments[1] === "category" && req.method === "DELETE") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const id = url.searchParams.get("id") ?? "";
+      if (!id) return json({ error: "Missing category id" }, 400);
+      const [categories, items] = await Promise.all([readCustomCategories(), readCustomItems()]);
+      if (!categories.some((row) => row.id === id)) {
+        return json({ error: "Only categories added from the admin form can be removed here." }, 404);
+      }
+      const count = items.filter((row) => row.category === id).length;
+      if (count > 0) {
+        return json(
+          {
+            error: `This category still has ${count} item${count === 1 ? "" : "s"}. Remove them first, then delete the category.`,
+            code: "not_empty",
+          },
+          400,
+        );
+      }
+      await writeCustomCategories(categories.filter((row) => row.id !== id));
+      return json({ ok: true });
     }
 
     // Remove an item that was added from the admin form, and its photo.

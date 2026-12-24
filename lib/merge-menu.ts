@@ -19,9 +19,9 @@ export type MenuRow = {
 function rowToItem(row: MenuRow): MenuItem | null {
   if (!row.category) return null;
   const en = row.name_en || row.id;
-  const ar = row.name_ar || en;
+  const ar = row.name_ar || "";
   const descriptionEn = row.description_en || "";
-  const descriptionAr = row.description_ar || descriptionEn;
+  const descriptionAr = row.description_ar || "";
   return {
     id: row.id,
     category: row.category as CategoryId,

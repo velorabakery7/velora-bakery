@@ -7,7 +7,7 @@ import type { Locale } from "@/lib/site";
 import { ProductCard } from "./ProductCard";
 import { useCart } from "./CartProvider";
 import { Basket } from "./icons";
-import { useLiveMenu } from "@/lib/use-menu";
+import { useLiveCategories, useLiveMenu } from "@/lib/use-menu";
 
 export function MenuBrowser({
   locale,
@@ -26,11 +26,13 @@ export function MenuBrowser({
   // fetched on mount and merged over the static menu. Static hosts (Cloudflare
   // Pages) have no server render, so this is the only source of truth there.
   const items = useLiveMenu(menu);
+  // Categories added from the admin form come after the built-in ones.
+  const allCategories = useLiveCategories(categories);
   const { count, setOpen } = useCart();
 
   const visible = useMemo(
-    () => (active === "all" ? categories : categories.filter((c) => c.id === active)),
-    [active, categories],
+    () => (active === "all" ? allCategories : allCategories.filter((c) => c.id === active)),
+    [active, allCategories],
   );
 
   return (
@@ -43,14 +45,14 @@ export function MenuBrowser({
         >
           {d.menu.all}
         </button>
-        {categories.map((c) => (
+        {allCategories.map((c) => (
           <button
             key={c.id}
             className="filter-btn"
             aria-pressed={active === c.id}
             onClick={() => setActive(c.id)}
           >
-            {c.name[locale]}
+            {c.name[locale] || c.name.en}
           </button>
         ))}
       </div>
@@ -62,8 +64,10 @@ export function MenuBrowser({
           return (
             <section className="menu-section" key={cat.id} id={cat.id}>
               <div className="menu-section__head">
-                <h2>{cat.name[locale]}</h2>
-                <p>{cat.blurb[locale]}</p>
+                <h2>{cat.name[locale] || cat.name.en}</h2>
+                {cat.blurb[locale] || cat.blurb.en ? (
+                  <p>{cat.blurb[locale] || cat.blurb.en}</p>
+                ) : null}
               </div>
               <div className="products">
                 {catItems.map((item) => (

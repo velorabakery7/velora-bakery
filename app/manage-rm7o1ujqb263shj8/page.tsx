@@ -58,6 +58,10 @@ export default function AdminPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState("");
   const [customIds, setCustomIds] = useState<string[]>([]);
+  const [customCategories, setCustomCategories] = useState<
+    { id: string; name_en: string; name_ar: string; description_en: string }[]
+  >([]);
+  const [newCategory, setNewCategory] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -81,6 +85,21 @@ export default function AdminPage() {
       setMenu(applyOverrides(staticMenu, menuData.menu));
       const rows: { id?: string; custom?: boolean }[] = Array.isArray(menuData.menu) ? menuData.menu : [];
       setCustomIds(rows.filter((row) => row.custom && row.id).map((row) => String(row.id)));
+      const cats: { id?: string; name_en?: string; name_ar?: string; description_en?: string }[] = Array.isArray(
+        menuData.categories,
+      )
+        ? menuData.categories
+        : [];
+      setCustomCategories(
+        cats
+          .filter((cat) => cat && cat.id && cat.name_en)
+          .map((cat) => ({
+            id: String(cat.id),
+            name_en: String(cat.name_en),
+            name_ar: String(cat.name_ar ?? ""),
+            description_en: String(cat.description_en ?? ""),
+          })),
+      );
     }
     setLoading(false);
   }, []);
@@ -282,6 +301,7 @@ export default function AdminPage() {
       form.reset();
       setPhotoName("");
       setAddOpen(false);
+      setNewCategory(false);
       setSavedMsg(`Added ${out.item?.name_en ?? "the item"}`);
       window.setTimeout(() => setSavedMsg(""), 2500);
       await load();
@@ -308,6 +328,20 @@ export default function AdminPage() {
       setSavedMsg(out.error || "Could not remove the item.");
       window.setTimeout(() => setSavedMsg(""), 3000);
     }
+    setSaving(null);
+  }
+
+  async function removeCategory(id: string, name: string) {
+    if (!window.confirm(`Delete the category "${name}"?`)) return;
+    setSaving(`cat:${id}`);
+    const res = await fetch(apiUrl(`/api/menu/category?id=${encodeURIComponent(id)}`), {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+    const out = (await res.json().catch(() => ({}))) as { error?: string };
+    setSavedMsg(res.ok ? `Deleted ${name}` : out.error || "Could not delete the category.");
+    window.setTimeout(() => setSavedMsg(""), 3500);
+    if (res.ok) await load();
     setSaving(null);
   }
 
@@ -578,19 +612,52 @@ export default function AdminPage() {
                   <input id="item-name" name="name_en" required maxLength={60} placeholder="Pistachio cake" />
                 </div>
                 <div className="field">
-                  <label htmlFor="item-name-ar">Name (Arabic)</label>
+                  <label htmlFor="item-name-ar">Name (Arabic, optional)</label>
                   <input id="item-name-ar" name="name_ar" maxLength={60} placeholder="كيك بالفستق" dir="rtl" />
                 </div>
                 <div className="field">
                   <label htmlFor="item-category">Category</label>
-                  <select id="item-category" name="category" required defaultValue="cakes">
+                  <select
+                    id="item-category"
+                    name="category"
+                    required
+                    defaultValue="cakes"
+                    onChange={(e) => setNewCategory(e.target.value === "__new__")}
+                  >
                     {menuCategories.map((cat) => (
                       <option key={cat.id} value={cat.id}>
                         {cat.name.en}
                       </option>
                     ))}
+                    {customCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name_en}
+                      </option>
+                    ))}
+                    <option value="__new__">+ Add a new category</option>
                   </select>
                 </div>
+                {newCategory ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="new-cat-en">New category name (English)</label>
+                      <input id="new-cat-en" name="new_category_name_en" maxLength={40} placeholder="Ramadan sweets" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="new-cat-ar">New category name (Arabic, optional)</label>
+                      <input id="new-cat-ar" name="new_category_name_ar" maxLength={40} placeholder="حلويات رمضان" dir="rtl" />
+                    </div>
+                    <div className="field field--full">
+                      <label htmlFor="new-cat-desc">Category line (optional)</label>
+                      <input
+                        id="new-cat-desc"
+                        name="new_category_description"
+                        maxLength={80}
+                        placeholder="The line under the heading, like “Crisp shells, silky fillings, fresh fruit”"
+                      />
+                    </div>
+                  </>
+                ) : null}
                 <div className="field">
                   <label htmlFor="item-price">Price (EGP)</label>
                   <input id="item-price" name="price" type="number" min={1} step={1} required placeholder="120" />
@@ -600,7 +667,7 @@ export default function AdminPage() {
                   <input id="item-desc" name="description_en" maxLength={140} placeholder="Optional" />
                 </div>
                 <div className="field">
-                  <label htmlFor="item-desc-ar">Description (Arabic)</label>
+                  <label htmlFor="item-desc-ar">Description (Arabic, optional)</label>
                   <input id="item-desc-ar" name="description_ar" maxLength={140} placeholder="اختياري" dir="rtl" />
                 </div>
                 <div className="field">
@@ -649,6 +716,28 @@ export default function AdminPage() {
                 </div>
               </form>
             ) : null}
+            {customCategories.length ? (
+              <div className="cat-list">
+                <span className="cat-list__label">Your categories</span>
+                {customCategories.map((cat) => {
+                  const count = menu.filter((m) => m.category === cat.id).length;
+                  return (
+                    <span className="cat-chip" key={cat.id}>
+                      <strong>{cat.name_en}</strong>
+                      <span>{count === 1 ? "1 item" : `${count} items`}</span>
+                      <button
+                        className="admin-btn"
+                        type="button"
+                        onClick={() => void removeCategory(cat.id, cat.name_en)}
+                        disabled={saving === `cat:${cat.id}`}
+                      >
+                        {saving === `cat:${cat.id}` ? "…" : "Delete"}
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
             <div className="menu-table">
               {menu.map((item) => (
                 <div className="menu-row" key={item.id}>
@@ -656,7 +745,7 @@ export default function AdminPage() {
                   <img src={item.image} alt="" />
                   <div className="menu-row__names">
                     <span>{item.name.en}</span>
-                    <small>{item.name.ar}</small>
+                    {item.name.ar ? <small>{item.name.ar}</small> : null}
                   </div>
                   <div className="menu-row__names">
                     <small>{item.category}</small>

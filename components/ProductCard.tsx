@@ -9,6 +9,10 @@ import { Minus, Plus } from "./icons";
 
 export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }) {
   const d = t(locale);
+  // The Arabic name is optional on items added from the admin, so fall back to
+  // English rather than leaving an empty heading or a stray right-to-left line.
+  const name = item.name[locale] || item.name.en;
+  const description = item.description[locale] || item.description.en;
   const { lines, add, setQty } = useCart();
   const qty = lines.find((l) => l.id === item.id)?.qty ?? 0;
   const [popped, setPopped] = useState(false);
@@ -48,13 +52,13 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
       <div className="product__media">
         {item.badge === "bestseller" && <span className="product__badge">{d.menu.bestseller}</span>}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.image} alt={item.name[locale]} loading="lazy" />
+        <img src={item.image} alt={name} loading="lazy" />
         {soldOut && <span className="product__soldout">{d.menu.soldOut}</span>}
       </div>
       <div className="product__body">
         <div>
-          <h3 className="product__name">{item.name[locale]}</h3>
-          <p className="product__desc">{item.description[locale]}</p>
+          <h3 className="product__name">{name}</h3>
+          {description ? <p className="product__desc">{description}</p> : null}
         </div>
         <div style={{ display: "grid", gap: "0.5rem", justifyItems: "end" }}>
           <span className="product__price">{formatPrice(item.price, locale)}</span>
@@ -71,7 +75,7 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
               className={`add-btn add-btn--icon ${popped ? "add-btn--pop" : ""}`}
               onClick={addOne}
               disabled={soldOut}
-              aria-label={`${d.menu.add} ${item.name[locale]}`}
+              aria-label={`${d.menu.add} ${name}`}
             >
               <Plus size={17} />
             </button>
@@ -79,12 +83,12 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
             <div
               className={`add-stepper ${popped ? "add-stepper--pop" : ""}`}
               role="group"
-              aria-label={item.name[locale]}
+              aria-label={name}
             >
               <button
                 type="button"
                 onClick={() => setQty(item.id, qty - 1)}
-                aria-label={`${d.menu.oneLess} — ${item.name[locale]}`}
+                aria-label={`${d.menu.oneLess} — ${name}`}
               >
                 <Minus size={14} />
               </button>
@@ -93,7 +97,7 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
                 type="button"
                 onClick={addOne}
                 aria-disabled={atCap}
-                aria-label={`${d.menu.add} ${item.name[locale]}`}
+                aria-label={`${d.menu.add} ${name}`}
               >
                 <Plus size={14} />
               </button>
