@@ -246,6 +246,18 @@ function photoPrefix() {
   return `${CFG.SUPABASE_URL ?? ""}/storage/v1/object/public/${MENU_BUCKET}/img/`;
 }
 
+/**
+ * Deletes a replaced photo only when nothing else points at it: two items can
+ * share one picture, and removing the file would break the other card.
+ */
+async function releasePhoto(url: string) {
+  if (!url) return;
+  const [items, images] = await Promise.all([readCustomItems(), readImageOverrides()]);
+  const stillUsed =
+    items.some((row) => row.image_url === url) || Object.values(images).some((value) => value === url);
+  if (!stillUsed) await deletePhoto(url);
+}
+
 async function deletePhoto(url: string) {
   const marker = `/object/public/${MENU_BUCKET}/`;
   const at = String(url ?? "").indexOf(marker);
@@ -918,7 +930,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         if (newPhoto) next.image_url = newPhoto;
         await writeCustomItems(items.map((row) => (row.id === id ? next : row)));
         if (newPhoto && customItem.image_url && customItem.image_url !== newPhoto) {
-          await deletePhoto(customItem.image_url);
+          await releasePhoto(customItem.image_url);
         }
         return json({ ok: true });
       }
@@ -929,7 +941,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         const previous = images[id];
         images[id] = newPhoto;
         await writeImageOverrides(images);
-        if (previous && previous !== newPhoto) await deletePhoto(previous);
+        if (previous && previous !== newPhoto) await releasePhoto(previous);
       }
 
       // The table has no image column: only send the fields it really has.
@@ -1091,16 +1103,8 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       const target = items.find((row) => row.id === id);
       if (!target) return json({ error: "Only items added from this form can be removed here." }, 404);
       await writeCustomItems(items.filter((row) => row.id !== id));
-      const marker = `/object/public/${MENU_BUCKET}/`;
-      const image = String(target.image_url ?? "");
-      const at = image.indexOf(marker);
-      if (at !== -1) {
-        const key = image.slice(at + marker.length);
-        await fetch(storageUrl(`object/${MENU_BUCKET}/${key}`), {
-          method: "DELETE",
-          headers: storageHeaders(),
-        }).catch(() => undefined);
-      }
+      // Its photo goes only if no other item still uses the same file.
+      await releasePhoto(String(target.image_url ?? ""));
       return json({ ok: true });
     }
 
