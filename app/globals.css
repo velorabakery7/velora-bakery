@@ -2213,16 +2213,35 @@ textarea {
 
 /* ---------- admin: change an item's photo ---------- */
 
-.menu-row__photo {
+.menu-row__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
+.photo-btn {
   position: relative;
-  display: grid;
-  gap: 0.2rem;
-  justify-items: center;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.42rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--burgundy);
+  font-size: 0.78rem;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.menu-row__photo input[type="file"] {
+.photo-btn:hover { border-color: var(--burgundy); }
+
+.photo-btn input[type="file"] {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2231,21 +2250,4 @@ textarea {
   cursor: pointer;
 }
 
-.menu-row__photo img {
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 4px;
-  display: block;
-}
-
-.menu-row__photo span {
-  font-size: 0.62rem;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.menu-row__photo:hover span { color: var(--burgundy); }
-.menu-row__photo:disabled { opacity: 0.5; cursor: default; }
+.admin-btn--danger { color: #8c2f3a; }

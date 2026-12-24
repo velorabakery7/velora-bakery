@@ -929,18 +929,8 @@ export default function AdminPage() {
             <div className="menu-table">
               {(menuFilter === "__all" ? menu : menu.filter((m) => m.category === menuFilter)).map((item) => (
                 <div className="menu-row" key={item.id}>
-                  <label className="menu-row__photo" title="Change photo">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.image} alt="" />
-                    <span>{photoBusy === item.id ? "…" : "Change photo"}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={photoBusy === item.id}
-                      aria-label={`Change photo for ${item.name.en}`}
-                      onChange={(event) => void onPhotoChosen(event, item)}
-                    />
-                  </label>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={item.image} alt="" />
                   <div className="menu-row__names">
                     <input
                       className="input-sm name-input"
@@ -1017,17 +1007,28 @@ export default function AdminPage() {
                     />
                     Available
                   </label>
-                  {customIds.includes(item.id) ? (
-                    <button
-                      className="admin-btn"
-                      type="button"
-                      style={{ gridColumn: "1 / -1", justifySelf: "end", color: "#8c2f3a" }}
-                      onClick={() => void removeItem(item.id, item.name.en)}
-                      disabled={saving === item.id}
-                    >
-                      {saving === item.id ? "Removing…" : "Remove item"}
-                    </button>
-                  ) : null}
+                  <div className="menu-row__actions">
+                    <label className="photo-btn">
+                      {photoBusy === item.id ? "Uploading…" : "Change photo"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={photoBusy === item.id}
+                        aria-label={`Change photo for ${item.name.en}`}
+                        onChange={(event) => void onPhotoChosen(event, item)}
+                      />
+                    </label>
+                    {customIds.includes(item.id) ? (
+                      <button
+                        className="admin-btn admin-btn--danger"
+                        type="button"
+                        onClick={() => void removeItem(item.id, item.name.en)}
+                        disabled={saving === item.id}
+                      >
+                        {saving === item.id ? "Removing…" : "Remove item"}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>
