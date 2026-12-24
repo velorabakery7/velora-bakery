@@ -61,3 +61,22 @@ Applying this to a fresh Supabase project means running the SQL in the SQL edito
 the `menu_items.stock_qty` column, both stock functions, the `order_counters`
 table and `next_order_number()`, plus `grant execute` on each function to
 `service_role` and `grant select, insert, update on order_counters to service_role`.
+
+## Rollback and restore
+
+Written down so nobody has to remember it under pressure.
+
+- **Rollback a bad deploy:** Cloudflare dashboard → Workers & Pages → `velora-bakery` → Deployments → pick the last good one → "Rollback to this deployment". Deployments are immutable, so this restores the exact code and assets.
+- **Known good deployment at the time of the Dec 24 security pass:** `db08428d` (before the admin add-item launch). Newer, also verified: `00ccdd03`.
+- **Roll back a bad data change:** the JSON files live in the private `menu-data` bucket (`items.json`, `categories.json`, `images.json`); photos live in the public `menu` bucket under `img/`. Every night the whole database and both buckets are exported to the private repo `velorabakery7/velora-bakery-backups` (workflow "Nightly backup", ~02:10 UTC). Restore by running that export's SQL in the Supabase SQL editor and re-uploading the bucket files.
+- **Database rebuild:** `supabase/schema.sql` is the complete definition (tables, RLS, grants, functions). Run it in the SQL editor; it is idempotent.
+
+## Security notes for this build
+
+- Secrets live only in Cloudflare Pages environment variables. `.dev.vars` is gitignored and never built into `out/`.
+- The browser gets no Supabase key at all: every read and write goes through the Pages Function at `/api/*`, which holds the service role key server-side.
+- RLS is enabled on every table with **no** policies, so anon and authenticated roles can read nothing; the service role bypasses RLS by design.
+- `ADMIN_PASSWORD_HASH` (pbkdf2) is supported and preferred over the plaintext `ADMIN_PASSWORD`. Set the hash and delete the plaintext variable to stop keeping the password in an env var.
+- Admin sessions: HMAC-signed, HttpOnly, Secure, SameSite=Strict, 12-hour expiry; sign-out clears the cookie.
+- Login is locked out for 15 minutes after 5 wrong passwords from one address; order creation needs a Turnstile token plus 30 orders/hour/address.
+- Any non-production build must set `STAGING_NOINDEX=1` so `npm run build:static` adds `X-Robots-Tag: noindex` and a full-disallow `robots.txt`.

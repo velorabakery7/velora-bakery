@@ -85,3 +85,21 @@ if (PRIVATE_DIR) {
   }
   console.log(`private admin path /${PRIVATE_DIR}/ kept out of the public build`);
 }
+
+/* ---------------------------------------------------------------------------
+ * Staging and preview builds must never be indexed.
+ *
+ * Production keeps Allow: / and no robots header. Set STAGING_NOINDEX=1 for any
+ * build that is not velorabakery.com: it adds X-Robots-Tag to every response and
+ * replaces robots.txt with a full disallow.
+ * ------------------------------------------------------------------------- */
+if (process.env.STAGING_NOINDEX === "1") {
+  const headersPath = join("out", "_headers");
+  const headers = readFileSync(headersPath, "utf8");
+  const block = "/*\n  X-Robots-Tag: noindex, nofollow\n";
+  if (!headers.includes(`\n\n${block}`)) {
+    writeFileSync(headersPath, `${headers.trimEnd()}\n\n${block}`);
+  }
+  writeFileSync(join("out", "robots.txt"), "User-agent: *\nDisallow: /\n");
+  console.log("staging build: X-Robots-Tag noindex added, robots.txt disallows all");
+}

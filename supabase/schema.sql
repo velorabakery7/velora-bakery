@@ -163,6 +163,19 @@ begin
 end;
 $function$;
 
+
+-- Order rate limit (added after launch, missing from this file until now: a
+-- rebuild without it silently disables the 30-orders-per-hour-per-address guard).
+create table if not exists public.order_attempts (
+  id bigserial primary key,
+  ip text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists order_attempts_ip_idx on public.order_attempts (ip, created_at desc);
+alter table public.order_attempts enable row level security;
+grant all privileges on public.order_attempts to service_role;
+grant usage, select on sequence public.order_attempts_id_seq to service_role;
+
 -- Only the server (service role) may call these.
 revoke execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() from public, anon, authenticated;
 grant execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() to service_role;
