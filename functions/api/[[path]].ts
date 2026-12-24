@@ -293,9 +293,17 @@ function passwordHash(): string | null {
  * Signing key for the session cookie. No fallback to the password: a session
  * signed with the password would make one leak worth two.
  */
+/**
+ * The key that signs admin sessions is the session secret bound to the current
+ * credential. Changing the password therefore invalidates every session that
+ * was issued under the old one, so an old login cannot outlive a password
+ * change and a still-open tab can never be mistaken for a fresh sign-in.
+ */
 function sessionSecret(): string | null {
   const value = CFG.ADMIN_SESSION_SECRET ?? "";
-  return value.length ? value : null;
+  if (!value.length) return null;
+  const credential = passwordHash() ?? adminPassword() ?? "";
+  return `${value}|${credential}`;
 }
 
 function b64ToBytes(text: string): Uint8Array<ArrayBuffer> | null {
