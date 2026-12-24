@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MenuItem } from "@/lib/menu";
 import { apiUrl } from "@/lib/api";
-import { menu as staticMenu } from "@/lib/menu";
+import { categories as menuCategories, menu as staticMenu } from "@/lib/menu";
 import { applyOverrides } from "@/lib/merge-menu";
 import type { Order, OrderStatus } from "@/lib/types";
 import { orderStatuses } from "@/lib/types";
@@ -22,6 +22,30 @@ function egp(n: number) {
   return `EGP ${new Intl.NumberFormat("en-EG").format(n)}`;
 }
 
+/**
+ * Shrinks a photo in the browser before it is uploaded: a phone photo is often
+ * 3-5 MB, which is slow to upload and slow for customers to download. Longest
+ * side 1400 px, JPEG at 0.86. Falls back to the original file if anything fails.
+ */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/")) return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return file;
+  const longest = Math.max(bitmap.width, bitmap.height);
+  const scale = Math.min(1, 1400 / longest);
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return file;
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+  if (!blob || blob.size >= file.size) return file;
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "photo"}.jpg`, { type: "image/jpeg" });
+}
+
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
@@ -33,6 +57,11 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState("");
+  const [customIds, setCustomIds] = useState<string[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState("");
+  const [photoName, setPhotoName] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,6 +79,8 @@ export default function AdminPage() {
     if (menuRes.ok) {
       const menuData = await menuRes.json();
       setMenu(applyOverrides(staticMenu, menuData.menu));
+      const rows: { id?: string; custom?: boolean }[] = Array.isArray(menuData.menu) ? menuData.menu : [];
+      setCustomIds(rows.filter((row) => row.custom && row.id).map((row) => String(row.id)));
     }
     setLoading(false);
   }, []);
@@ -216,6 +247,66 @@ export default function AdminPage() {
       setMenu((prev) => prev.map((m) => (m.id === item.id ? { ...m, ...patch } : m)));
       setSavedMsg(`Saved ${item.name.en}`);
       window.setTimeout(() => setSavedMsg(""), 2000);
+    }
+    setSaving(null);
+  }
+
+  /**
+   * Add an item with its own photo. The photo is shrunk in the browser, then the
+   * form goes to /api/menu, which stores the photo and the item and returns.
+   */
+  async function addItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get("photo");
+    if (!(file instanceof File) || !file.size) {
+      setAddError("Add a photo of the item.");
+      return;
+    }
+    setAdding(true);
+    setAddError("");
+    try {
+      const ready = await shrinkPhoto(file);
+      data.set("photo", ready, ready.name);
+      const res = await fetch(apiUrl("/api/menu"), {
+        method: "POST",
+        credentials: "same-origin",
+        body: data,
+      });
+      const out = (await res.json().catch(() => ({}))) as { error?: string; item?: { name_en?: string } };
+      if (!res.ok) {
+        setAddError(out.error || "Could not add the item. Please try again.");
+        return;
+      }
+      form.reset();
+      setPhotoName("");
+      setAddOpen(false);
+      setSavedMsg(`Added ${out.item?.name_en ?? "the item"}`);
+      window.setTimeout(() => setSavedMsg(""), 2500);
+      await load();
+    } catch {
+      setAddError("Could not add the item. Check the connection and try again.");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function removeItem(id: string, name: string) {
+    if (!window.confirm(`Remove ${name} from the menu? Its photo is deleted too.`)) return;
+    setSaving(id);
+    const res = await fetch(apiUrl(`/api/menu?id=${encodeURIComponent(id)}`), {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+    if (res.ok) {
+      setSavedMsg(`Removed ${name}`);
+      window.setTimeout(() => setSavedMsg(""), 2000);
+      await load();
+    } else {
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      setSavedMsg(out.error || "Could not remove the item.");
+      window.setTimeout(() => setSavedMsg(""), 3000);
     }
     setSaving(null);
   }
@@ -468,6 +559,96 @@ export default function AdminPage() {
         ) : (
           <>
             {savedMsg ? <div className="banner">{savedMsg}</div> : null}
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.7rem" }}>
+              <button
+                className="admin-btn admin-btn--solid"
+                onClick={() => {
+                  setAddOpen((open) => !open);
+                  setAddError("");
+                }}
+                aria-expanded={addOpen}
+              >
+                {addOpen ? "Close" : "+ Add item"}
+              </button>
+            </div>
+            {addOpen ? (
+              <form className="add-item" onSubmit={addItem}>
+                <div className="field">
+                  <label htmlFor="item-name">Name (English)</label>
+                  <input id="item-name" name="name_en" required maxLength={60} placeholder="Pistachio cake" />
+                </div>
+                <div className="field">
+                  <label htmlFor="item-name-ar">Name (Arabic)</label>
+                  <input id="item-name-ar" name="name_ar" maxLength={60} placeholder="كيك بالفستق" dir="rtl" />
+                </div>
+                <div className="field">
+                  <label htmlFor="item-category">Category</label>
+                  <select id="item-category" name="category" required defaultValue="cakes">
+                    {menuCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="item-price">Price (EGP)</label>
+                  <input id="item-price" name="price" type="number" min={1} step={1} required placeholder="120" />
+                </div>
+                <div className="field">
+                  <label htmlFor="item-desc">Description (English)</label>
+                  <input id="item-desc" name="description_en" maxLength={140} placeholder="Optional" />
+                </div>
+                <div className="field">
+                  <label htmlFor="item-desc-ar">Description (Arabic)</label>
+                  <input id="item-desc-ar" name="description_ar" maxLength={140} placeholder="اختياري" dir="rtl" />
+                </div>
+                <div className="field">
+                  <label htmlFor="item-badge">Badge</label>
+                  <select id="item-badge" name="badge" defaultValue="">
+                    <option value="">None</option>
+                    <option value="new">New</option>
+                    <option value="bestseller">Bestseller</option>
+                  </select>
+                </div>
+                <div className="field field--full">
+                  <label htmlFor="item-photo">Photo</label>
+                  <input
+                    id="item-photo"
+                    name="photo"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    required
+                    onChange={(e) => setPhotoName(e.target.files?.[0]?.name ?? "")}
+                  />
+                  <small style={{ color: "#7b6a63" }}>
+                    {photoName
+                      ? `${photoName} — it is shrunk automatically before upload.`
+                      : "JPG, PNG or WebP. It is shrunk automatically so the page stays fast."}
+                  </small>
+                </div>
+                {addError ? (
+                  <div className="alert alert--error field--full" role="alert">
+                    {addError}
+                  </div>
+                ) : null}
+                <div className="field--full" style={{ display: "flex", gap: "0.6rem" }}>
+                  <button className="btn" type="submit" disabled={adding}>
+                    {adding ? "Adding…" : "Add item"}
+                  </button>
+                  <button
+                    className="admin-btn"
+                    type="button"
+                    onClick={() => {
+                      setAddOpen(false);
+                      setAddError("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
             <div className="menu-table">
               {menu.map((item) => (
                 <div className="menu-row" key={item.id}>
@@ -529,6 +710,17 @@ export default function AdminPage() {
                     />
                     Available
                   </label>
+                  {customIds.includes(item.id) ? (
+                    <button
+                      className="admin-btn"
+                      type="button"
+                      style={{ gridColumn: "1 / -1", justifySelf: "end", color: "#8c2f3a" }}
+                      onClick={() => void removeItem(item.id, item.name.en)}
+                      disabled={saving === item.id}
+                    >
+                      {saving === item.id ? "Removing…" : "Remove item"}
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>

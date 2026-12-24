@@ -2066,3 +2066,22 @@ textarea {
   border-color: #4a1220;
   background: transparent;
 }
+
+/* ---------- admin: add a menu item ---------- */
+
+.add-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.add-item .field--full { grid-column: 1 / -1; }
+
+@media (max-width: 640px) {
+  .add-item { grid-template-columns: 1fr; }
+}

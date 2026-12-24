@@ -11,6 +11,8 @@ import { normalizeEgPhone } from "../../lib/phone";
 //   GET    /api/orders               admin: all orders
 //   PATCH  /api/orders/<number>      admin: change status
 //   PATCH  /api/menu                 admin: change price / availability / names
+//   POST   /api/menu                 admin: add an item with a photo (form upload)
+//   DELETE /api/menu?id=             admin: remove an added item and its photo
 //   POST   /api/admin/login          { password } -> HttpOnly session cookie
 //   POST   /api/admin/logout         clears the session cookie
 //
@@ -88,12 +90,107 @@ type MenuRow = {
   price: number | null;
   available: boolean | null;
   stock_qty: number | null;
+  // Set only on items added from the admin form. Those live in a JSON file in
+  // Supabase Storage (with their photo), not in the menu_items table, so a new
+  // item needs no database change at all.
+  category?: string | null;
+  description_en?: string | null;
+  description_ar?: string | null;
+  image_url?: string | null;
+  badge?: string | null;
+  sort?: number | null;
+  custom?: boolean;
 };
 
+const CATEGORIES = ["viennoiserie", "signature", "cakes", "tarts", "cookies", "boxes"];
+
+/* ----------------------------- item storage ---------------------------- */
+// One public Storage bucket holds the added items and their photos. Public read
+// is fine: it contains exactly what the menu page already shows.
+
+const MENU_BUCKET = "menu";
+const DATA_BUCKET = "menu-data";
+const MENU_FILE = "items.json";
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const PHOTO_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+function storageUrl(path: string) {
+  return `${CFG.SUPABASE_URL ?? ""}/storage/v1/${path}`;
+}
+
+function storageHeaders(extra: Record<string, string> = {}) {
+  return {
+    apikey: CFG.SUPABASE_SERVICE_ROLE_KEY ?? "",
+    Authorization: `Bearer ${CFG.SUPABASE_SERVICE_ROLE_KEY ?? ""}`,
+    ...extra,
+  };
+}
+
+async function readCustomItems(): Promise<MenuRow[]> {
+  // Read with the service key and a cache buster: the public URL is CDN cached,
+  // so a freshly saved item could otherwise be invisible for an hour.
+  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${MENU_FILE}?t=${Date.now()}`), {
+    cache: "no-store",
+    headers: storageHeaders({ "Cache-Control": "no-cache" }),
+  });
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => []);
+  if (!Array.isArray(data)) return [];
+  return (data as MenuRow[]).filter((row) => row && typeof row.id === "string" && !!row.category);
+}
+
+async function writeCustomItems(items: MenuRow[]) {
+  const res = await fetch(storageUrl(`object/${DATA_BUCKET}/${MENU_FILE}`), {
+    method: "POST",
+    headers: storageHeaders({
+      "Content-Type": "application/json",
+      "x-upsert": "true",
+      "cache-control": "no-store",
+    }),
+    body: JSON.stringify(items, null, 2),
+  });
+  if (!res.ok) throw new Error(`menu file write failed: ${res.status} ${await res.text()}`);
+}
+
+async function uploadPhoto(file: File): Promise<string> {
+  const ext = PHOTO_TYPES[file.type];
+  if (!ext) throw new Error("unsupported photo type");
+  if (file.size > PHOTO_MAX_BYTES) throw new Error("photo too large");
+  const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const res = await fetch(storageUrl(`object/${MENU_BUCKET}/img/${name}`), {
+    method: "POST",
+    headers: storageHeaders({
+      "Content-Type": file.type,
+      "x-upsert": "true",
+      "cache-control": "public, max-age=31536000",
+    }),
+    body: await file.arrayBuffer(),
+  });
+  if (!res.ok) throw new Error(`photo upload failed: ${res.status} ${await res.text()}`);
+  return `${CFG.SUPABASE_URL ?? ""}/storage/v1/object/public/${MENU_BUCKET}/img/${name}`;
+}
+
+function slugify(value: string) {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return slug || "item";
+}
+
 async function menuRows(): Promise<MenuRow[]> {
-  const res = await rest("menu_items?select=id,name_en,name_ar,price,available,stock_qty&order=id");
+  const [res, custom] = await Promise.all([
+    rest("menu_items?select=id,name_en,name_ar,price,available,stock_qty&order=id"),
+    readCustomItems(),
+  ]);
   if (!res.ok) throw new Error(`menu read failed: ${res.status} ${await res.text()}`);
-  return (await res.json()) as MenuRow[];
+  const rows = (await res.json()) as MenuRow[];
+  return [...rows, ...custom.map((row) => ({ ...row, custom: true }))];
 }
 
 /* ------------------------------- tokens ------------------------------- */
@@ -718,7 +815,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
       const id = String(body.id ?? "");
       if (!id) return json({ error: "Missing item id" }, 400);
-      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      const patch: Record<string, unknown> = {};
       if (body.price !== undefined) {
         const price = Number(body.price);
         if (!Number.isFinite(price) || price < 0) return json({ error: "Invalid price" }, 400);
@@ -737,11 +834,96 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       if (typeof body.name_en === "string" && body.name_en.trim()) patch.name_en = body.name_en.trim();
       if (typeof body.name_ar === "string" && body.name_ar.trim()) patch.name_ar = body.name_ar.trim();
 
+      // Items added from the admin form are not in the table: they live in the
+      // Storage file, so price / stock / availability edits go there.
+      const items = await readCustomItems();
+      const customItem = items.find((row) => row.id === id);
+      if (customItem) {
+        const next: MenuRow = { ...customItem };
+        if (patch.price !== undefined) next.price = patch.price as number;
+        if (patch.available !== undefined) next.available = patch.available as boolean;
+        if (patch.stock_qty !== undefined) next.stock_qty = patch.stock_qty as number | null;
+        if (patch.name_en !== undefined) next.name_en = patch.name_en as string;
+        if (patch.name_ar !== undefined) next.name_ar = patch.name_ar as string;
+        await writeCustomItems(items.map((row) => (row.id === id ? next : row)));
+        return json({ ok: true });
+      }
+
       const res = await rest(`menu_items?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
       });
       if (!res.ok) throw new Error(`menu update failed: ${res.status} ${await res.text()}`);
+      return json({ ok: true });
+    }
+
+    // Add a menu item with its own photo. Admin only, form upload.
+    if (segments[0] === "menu" && segments.length === 1 && req.method === "POST") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const type = req.headers.get("content-type") ?? "";
+      if (!type.includes("multipart/form-data")) return json({ error: "Expected a form upload" }, 415);
+      if (Number(req.headers.get("content-length") ?? 0) > 8_000_000) {
+        return json({ error: "That photo is too large. Please use one under 5 MB." }, 413);
+      }
+      const form = await req.formData();
+      const nameEn = String(form.get("name_en") ?? "").trim();
+      const nameAr = String(form.get("name_ar") ?? "").trim();
+      const category = String(form.get("category") ?? "").trim();
+      const descriptionEn = String(form.get("description_en") ?? "").trim();
+      const descriptionAr = String(form.get("description_ar") ?? "").trim();
+      const badgeRaw = String(form.get("badge") ?? "").trim();
+      const price = Number(form.get("price"));
+      const photo = form.get("photo");
+      if (!nameEn) return json({ error: "Give the item a name." }, 400);
+      if (!CATEGORIES.includes(category)) return json({ error: "Choose a category." }, 400);
+      if (!Number.isFinite(price) || price <= 0) return json({ error: "Enter a price in EGP." }, 400);
+      if (!(photo instanceof File) || !photo.size) return json({ error: "Add a photo." }, 400);
+      if (!PHOTO_TYPES[photo.type]) {
+        return json({ error: "Use a JPG, PNG or WebP photo." }, 415);
+      }
+      if (photo.size > PHOTO_MAX_BYTES) return json({ error: "That photo is too large. Please use one under 5 MB." }, 413);
+
+      const imageUrl = await uploadPhoto(photo);
+      const items = await readCustomItems();
+      let id = slugify(nameEn);
+      if (items.some((row) => row.id === id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+      const item: MenuRow = {
+        id,
+        category,
+        name_en: nameEn,
+        name_ar: nameAr || nameEn,
+        description_en: descriptionEn,
+        description_ar: descriptionAr || descriptionEn,
+        price: Math.round(price),
+        available: true,
+        stock_qty: null,
+        image_url: imageUrl,
+        badge: badgeRaw === "new" || badgeRaw === "bestseller" ? badgeRaw : null,
+        sort: 500,
+      };
+      await writeCustomItems([...items, item]);
+      return json({ ok: true, item }, 201);
+    }
+
+    // Remove an item that was added from the admin form, and its photo.
+    if (segments[0] === "menu" && segments.length === 1 && req.method === "DELETE") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const id = url.searchParams.get("id") ?? "";
+      if (!id) return json({ error: "Missing item id" }, 400);
+      const items = await readCustomItems();
+      const target = items.find((row) => row.id === id);
+      if (!target) return json({ error: "Only items added from this form can be removed here." }, 404);
+      await writeCustomItems(items.filter((row) => row.id !== id));
+      const marker = `/object/public/${MENU_BUCKET}/`;
+      const image = String(target.image_url ?? "");
+      const at = image.indexOf(marker);
+      if (at !== -1) {
+        const key = image.slice(at + marker.length);
+        await fetch(storageUrl(`object/${MENU_BUCKET}/${key}`), {
+          method: "DELETE",
+          headers: storageHeaders(),
+        }).catch(() => undefined);
+      }
       return json({ ok: true });
     }
 
