@@ -59,6 +59,9 @@ export default function AdminPage() {
   const [savedMsg, setSavedMsg] = useState("");
   const [customIds, setCustomIds] = useState<string[]>([]);
   const [menuFilter, setMenuFilter] = useState("__all");
+  const photoInput = useRef<HTMLInputElement | null>(null);
+  const [photoItem, setPhotoItem] = useState<MenuItem | null>(null);
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [customCategories, setCustomCategories] = useState<
     { id: string; name_en: string; name_ar: string; description_en: string }[]
   >([]);
@@ -406,6 +409,56 @@ export default function AdminPage() {
       setCatError("Could not create the category. Check the connection and try again.");
     } finally {
       setCatSaving(false);
+    }
+  }
+
+  function pickPhoto(item: MenuItem) {
+    setPhotoItem(item);
+    window.setTimeout(() => photoInput.current?.click(), 0);
+  }
+
+  async function onPhotoChosen(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    const item = photoItem;
+    setPhotoItem(null);
+    if (!file || !item) return;
+    setPhotoBusy(item.id);
+    try {
+      const ready = await shrinkPhoto(file);
+      const data = new FormData();
+      data.append("photo", ready, ready.name);
+      const up = await fetch(apiUrl("/api/menu/photo"), {
+        method: "POST",
+        credentials: "same-origin",
+        body: data,
+      });
+      const upOut = (await up.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!up.ok || !upOut.url) {
+        setSavedMsg(upOut.error || "Could not upload that photo.");
+        window.setTimeout(() => setSavedMsg(""), 3000);
+        return;
+      }
+      const res = await fetch(apiUrl("/api/menu"), {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, image_url: upOut.url }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setSavedMsg(out.error || "Could not change the photo.");
+        window.setTimeout(() => setSavedMsg(""), 3000);
+        return;
+      }
+      setSavedMsg(`Photo updated for ${item.name.en}`);
+      window.setTimeout(() => setSavedMsg(""), 2500);
+      await load();
+    } catch {
+      setSavedMsg("Could not change the photo. Check the connection and try again.");
+      window.setTimeout(() => setSavedMsg(""), 3000);
+    } finally {
+      setPhotoBusy(null);
     }
   }
 
@@ -882,11 +935,27 @@ export default function AdminPage() {
                 ))}
               </select>
             </div>
+            <input
+              ref={photoInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: "none" }}
+              onChange={onPhotoChosen}
+            />
             <div className="menu-table">
               {(menuFilter === "__all" ? menu : menu.filter((m) => m.category === menuFilter)).map((item) => (
                 <div className="menu-row" key={item.id}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.image} alt="" />
+                  <button
+                    type="button"
+                    className="menu-row__photo"
+                    onClick={() => pickPhoto(item)}
+                    disabled={photoBusy === item.id}
+                    title="Change photo"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.image} alt="" />
+                    <span>{photoBusy === item.id ? "…" : "Change photo"}</span>
+                  </button>
                   <div className="menu-row__names">
                     <input
                       className="input-sm name-input"

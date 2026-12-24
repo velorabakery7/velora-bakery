@@ -2210,3 +2210,35 @@ textarea {
 }
 
 .menu-row__names .name-input::placeholder { color: #b7a99f; font-size: 0.78rem; }
+
+/* ---------- admin: change an item's photo ---------- */
+
+.menu-row__photo {
+  display: grid;
+  gap: 0.2rem;
+  justify-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.menu-row__photo img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.menu-row__photo span {
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.menu-row__photo:hover span { color: var(--burgundy); }
+.menu-row__photo:disabled { opacity: 0.5; cursor: default; }

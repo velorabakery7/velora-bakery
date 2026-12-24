@@ -112,6 +112,7 @@ const MENU_BUCKET = "menu";
 const DATA_BUCKET = "menu-data";
 const MENU_FILE = "items.json";
 const CATEGORY_FILE = "categories.json";
+const IMAGE_FILE = "images.json";
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -211,13 +212,49 @@ function slugify(value: string) {
 }
 
 async function menuRows(): Promise<MenuRow[]> {
-  const [res, custom] = await Promise.all([
+  const [res, custom, images] = await Promise.all([
     rest("menu_items?select=id,name_en,name_ar,price,available,stock_qty&order=id"),
     readCustomItems(),
+    readImageOverrides(),
   ]);
   if (!res.ok) throw new Error(`menu read failed: ${res.status} ${await res.text()}`);
-  const rows = (await res.json()) as MenuRow[];
+  const rows = ((await res.json()) as MenuRow[]).map((row) =>
+    images[row.id] ? { ...row, image_url: images[row.id] } : row,
+  );
   return [...rows, ...custom.map((row) => ({ ...row, custom: true }))];
+}
+
+/* ---------------------------- item photos ----------------------------- */
+// A replacement photo for a built-in item is kept as a small id -> url map, so
+// no database column is needed. Added items carry their own image_url.
+
+async function readImageOverrides(): Promise<Record<string, string>> {
+  const data = await readJsonFile(IMAGE_FILE);
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (typeof value === "string" && value) out[key] = value;
+  }
+  return out;
+}
+
+async function writeImageOverrides(map: Record<string, string>) {
+  await writeJsonFile(IMAGE_FILE, map);
+}
+
+function photoPrefix() {
+  return `${CFG.SUPABASE_URL ?? ""}/storage/v1/object/public/${MENU_BUCKET}/img/`;
+}
+
+async function deletePhoto(url: string) {
+  const marker = `/object/public/${MENU_BUCKET}/`;
+  const at = String(url ?? "").indexOf(marker);
+  if (at === -1) return;
+  const key = String(url).slice(at + marker.length);
+  await fetch(storageUrl(`object/${MENU_BUCKET}/${key}`), {
+    method: "DELETE",
+    headers: storageHeaders(),
+  }).catch(() => undefined);
 }
 
 /* ------------------------------- tokens ------------------------------- */
@@ -861,6 +898,11 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       }
       if (typeof body.name_en === "string" && body.name_en.trim()) patch.name_en = body.name_en.trim();
       if (typeof body.name_ar === "string" && body.name_ar.trim()) patch.name_ar = body.name_ar.trim();
+      let newPhoto: string | null = null;
+      if (typeof body.image_url === "string" && body.image_url.startsWith(photoPrefix())) {
+        newPhoto = body.image_url;
+        patch.image_url = newPhoto;
+      }
 
       // Items added from the admin form are not in the table: they live in the
       // Storage file, so price / stock / availability edits go there.
@@ -873,13 +915,29 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         if (patch.stock_qty !== undefined) next.stock_qty = patch.stock_qty as number | null;
         if (patch.name_en !== undefined) next.name_en = patch.name_en as string;
         if (patch.name_ar !== undefined) next.name_ar = patch.name_ar as string;
+        if (newPhoto) next.image_url = newPhoto;
         await writeCustomItems(items.map((row) => (row.id === id ? next : row)));
+        if (newPhoto && customItem.image_url && customItem.image_url !== newPhoto) {
+          await deletePhoto(customItem.image_url);
+        }
         return json({ ok: true });
       }
 
+      // Built-in item: a new photo is kept in the small id -> url map.
+      if (newPhoto) {
+        const images = await readImageOverrides();
+        const previous = images[id];
+        images[id] = newPhoto;
+        await writeImageOverrides(images);
+        if (previous && previous !== newPhoto) await deletePhoto(previous);
+      }
+
+      // The table has no image column: only send the fields it really has.
+      const { image_url: _photo, ...tablePatch } = patch;
+      if (Object.keys(tablePatch).length === 0) return json({ ok: true });
       const res = await rest(`menu_items?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ ...tablePatch, updated_at: new Date().toISOString() }),
       });
       if (!res.ok) throw new Error(`menu update failed: ${res.status} ${await res.text()}`);
       return json({ ok: true });
@@ -957,6 +1015,23 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         await writeCustomCategories([...categories, newCategory]);
       }
       return json({ ok: true, item, category: newCategory }, 201);
+    }
+
+    // Upload a replacement photo for an existing item. Admin only.
+    if (segments[0] === "menu" && segments[1] === "photo" && req.method === "POST") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const type = req.headers.get("content-type") ?? "";
+      if (!type.includes("multipart/form-data")) return json({ error: "Expected a form upload" }, 415);
+      if (Number(req.headers.get("content-length") ?? 0) > 8_000_000) {
+        return json({ error: "That photo is too large. Please use one under 5 MB." }, 413);
+      }
+      const form = await req.formData();
+      const photo = form.get("photo");
+      if (!(photo instanceof File) || !photo.size) return json({ error: "Add a photo." }, 400);
+      if (!PHOTO_TYPES[photo.type]) return json({ error: "Use a JPG, PNG or WebP photo." }, 415);
+      if (photo.size > PHOTO_MAX_BYTES) return json({ error: "That photo is too large. Please use one under 5 MB." }, 413);
+      const url = await uploadPhoto(photo);
+      return json({ ok: true, url }, 201);
     }
 
     // Create a category on its own, so the item form can keep whatever is typed.
