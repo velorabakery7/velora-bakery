@@ -59,8 +59,6 @@ export default function AdminPage() {
   const [savedMsg, setSavedMsg] = useState("");
   const [customIds, setCustomIds] = useState<string[]>([]);
   const [menuFilter, setMenuFilter] = useState("__all");
-  const photoInput = useRef<HTMLInputElement | null>(null);
-  const [photoItem, setPhotoItem] = useState<MenuItem | null>(null);
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [customCategories, setCustomCategories] = useState<
     { id: string; name_en: string; name_ar: string; description_en: string }[]
@@ -412,17 +410,10 @@ export default function AdminPage() {
     }
   }
 
-  function pickPhoto(item: MenuItem) {
-    setPhotoItem(item);
-    window.setTimeout(() => photoInput.current?.click(), 0);
-  }
-
-  async function onPhotoChosen(event: React.ChangeEvent<HTMLInputElement>) {
+  async function onPhotoChosen(event: React.ChangeEvent<HTMLInputElement>, item: MenuItem) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    const item = photoItem;
-    setPhotoItem(null);
-    if (!file || !item) return;
+    if (!file) return;
     setPhotoBusy(item.id);
     try {
       const ready = await shrinkPhoto(file);
@@ -935,27 +926,21 @@ export default function AdminPage() {
                 ))}
               </select>
             </div>
-            <input
-              ref={photoInput}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              style={{ display: "none" }}
-              onChange={onPhotoChosen}
-            />
             <div className="menu-table">
               {(menuFilter === "__all" ? menu : menu.filter((m) => m.category === menuFilter)).map((item) => (
                 <div className="menu-row" key={item.id}>
-                  <button
-                    type="button"
-                    className="menu-row__photo"
-                    onClick={() => pickPhoto(item)}
-                    disabled={photoBusy === item.id}
-                    title="Change photo"
-                  >
+                  <label className="menu-row__photo" title="Change photo">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={item.image} alt="" />
                     <span>{photoBusy === item.id ? "…" : "Change photo"}</span>
-                  </button>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={photoBusy === item.id}
+                      aria-label={`Change photo for ${item.name.en}`}
+                      onChange={(event) => void onPhotoChosen(event, item)}
+                    />
+                  </label>
                   <div className="menu-row__names">
                     <input
                       className="input-sm name-input"

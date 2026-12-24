@@ -2214,14 +2214,21 @@ textarea {
 /* ---------- admin: change an item's photo ---------- */
 
 .menu-row__photo {
+  position: relative;
   display: grid;
   gap: 0.2rem;
   justify-items: center;
   padding: 0;
-  border: 0;
-  background: none;
   cursor: pointer;
-  font: inherit;
+}
+
+.menu-row__photo input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .menu-row__photo img {
