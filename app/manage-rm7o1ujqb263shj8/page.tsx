@@ -58,6 +58,7 @@ export default function AdminPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState("");
   const [customIds, setCustomIds] = useState<string[]>([]);
+  const [menuFilter, setMenuFilter] = useState("__all");
   const [customCategories, setCustomCategories] = useState<
     { id: string; name_en: string; name_ar: string; description_en: string }[]
   >([]);
@@ -825,8 +826,7 @@ export default function AdminPage() {
               </div>
             ) : null}
             {customCategories.length ? (
-              <div className="cat-list">
-                <span className="cat-list__label">Your categories</span>
+              <div className="cat-list">                <span className="cat-list__label">Your categories</span>
                 {customCategories.map((cat) => {
                   const count = menu.filter((m) => m.category === cat.id).length;
                   return (
@@ -846,8 +846,28 @@ export default function AdminPage() {
                 })}
               </div>
             ) : null}
+            <div className="menu-filter">
+              <label htmlFor="menu-filter">Show</label>
+              <select
+                id="menu-filter"
+                value={menuFilter}
+                onChange={(event) => setMenuFilter(event.target.value)}
+              >
+                <option value="__all">All categories ({menu.length})</option>
+                {menuCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name.en} ({menu.filter((m) => m.category === cat.id).length})
+                  </option>
+                ))}
+                {customCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name_en} ({menu.filter((m) => m.category === cat.id).length})
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="menu-table">
-              {menu.map((item) => (
+              {(menuFilter === "__all" ? menu : menu.filter((m) => m.category === menuFilter)).map((item) => (
                 <div className="menu-row" key={item.id}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={item.image} alt="" />

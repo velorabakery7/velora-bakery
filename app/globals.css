@@ -2162,3 +2162,31 @@ textarea {
   background: var(--white);
   border-color: var(--line);
 }
+
+/* ---------- admin: category filter above the product list ---------- */
+
+.menu-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.menu-filter label {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.menu-filter select {
+  flex: 1;
+  max-width: 320px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
