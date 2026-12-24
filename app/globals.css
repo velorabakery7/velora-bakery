@@ -2116,3 +2116,49 @@ textarea {
 
 .cat-chip span { color: var(--muted); }
 .cat-chip .admin-btn { padding: 0.2rem 0.55rem; font-size: 0.72rem; }
+
+/* ---------- admin: new-category dialog ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(41, 18, 24, 0.45);
+}
+
+.modal {
+  width: min(420px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  background: var(--cream);
+  border-radius: 8px;
+  padding: 1.1rem 1.1rem 1.2rem;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+}
+
+.modal h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.8rem;
+  color: var(--burgundy);
+}
+
+.modal form { display: grid; gap: 0.7rem; }
+.modal .field input { width: 100%; }
+
+.modal__actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+}
+
+/* Buttons inside light panels need dark text: the admin button colour is
+   meant for the burgundy header. */
+.modal .admin-btn,
+.cat-chip .admin-btn {
+  color: var(--burgundy);
+  background: var(--white);
+  border-color: var(--line);
+}

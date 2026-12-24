@@ -61,7 +61,13 @@ export default function AdminPage() {
   const [customCategories, setCustomCategories] = useState<
     { id: string; name_en: string; name_ar: string; description_en: string }[]
   >([]);
-  const [newCategory, setNewCategory] = useState(false);
+  const [categoryValue, setCategoryValue] = useState("cakes");
+  const [catModal, setCatModal] = useState(false);
+  const [catName, setCatName] = useState("");
+  const [catNameAr, setCatNameAr] = useState("");
+  const [catLine, setCatLine] = useState("");
+  const [catError, setCatError] = useState("");
+  const [catSaving, setCatSaving] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState("");
@@ -301,7 +307,7 @@ export default function AdminPage() {
       form.reset();
       setPhotoName("");
       setAddOpen(false);
-      setNewCategory(false);
+      setCategoryValue("cakes");
       setSavedMsg(`Added ${out.item?.name_en ?? "the item"}`);
       window.setTimeout(() => setSavedMsg(""), 2500);
       await load();
@@ -329,6 +335,61 @@ export default function AdminPage() {
       window.setTimeout(() => setSavedMsg(""), 3000);
     }
     setSaving(null);
+  }
+
+  function closeCatModal() {
+    setCatModal(false);
+    setCatError("");
+    setCatName("");
+    setCatNameAr("");
+    setCatLine("");
+  }
+
+  // Escape closes the category dialog and leaves the item form exactly as it was.
+  useEffect(() => {
+    if (!catModal) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeCatModal();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [catModal]);
+
+  async function createCategory(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = catName.trim();
+    if (!name) {
+      setCatError("Give the category a name.");
+      return;
+    }
+    setCatSaving(true);
+    setCatError("");
+    try {
+      const res = await fetch(apiUrl("/api/menu/category"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name_en: name, name_ar: catNameAr.trim(), description_en: catLine.trim() }),
+      });
+      const out = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        category?: { id: string; name_en: string; name_ar: string; description_en: string };
+      };
+      if (!res.ok || !out.category) {
+        setCatError(out.error || "Could not create the category.");
+        return;
+      }
+      const created = out.category;
+      setCustomCategories((prev) => [...prev, created]);
+      setCategoryValue(created.id);
+      closeCatModal();
+      setSavedMsg(`Category “${created.name_en}” created and selected`);
+      window.setTimeout(() => setSavedMsg(""), 2500);
+    } catch {
+      setCatError("Could not create the category. Check the connection and try again.");
+    } finally {
+      setCatSaving(false);
+    }
   }
 
   async function removeCategory(id: string, name: string) {
@@ -621,8 +682,16 @@ export default function AdminPage() {
                     id="item-category"
                     name="category"
                     required
-                    defaultValue="cakes"
-                    onChange={(e) => setNewCategory(e.target.value === "__new__")}
+                    value={categoryValue}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (next === "__new__") {
+                        setCatModal(true);
+                        setCatError("");
+                        return;
+                      }
+                      setCategoryValue(next);
+                    }}
                   >
                     {menuCategories.map((cat) => (
                       <option key={cat.id} value={cat.id}>
@@ -637,27 +706,6 @@ export default function AdminPage() {
                     <option value="__new__">+ Add a new category</option>
                   </select>
                 </div>
-                {newCategory ? (
-                  <>
-                    <div className="field">
-                      <label htmlFor="new-cat-en">New category name (English)</label>
-                      <input id="new-cat-en" name="new_category_name_en" maxLength={40} placeholder="Ramadan sweets" />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="new-cat-ar">New category name (Arabic, optional)</label>
-                      <input id="new-cat-ar" name="new_category_name_ar" maxLength={40} placeholder="حلويات رمضان" dir="rtl" />
-                    </div>
-                    <div className="field field--full">
-                      <label htmlFor="new-cat-desc">Category line (optional)</label>
-                      <input
-                        id="new-cat-desc"
-                        name="new_category_description"
-                        maxLength={80}
-                        placeholder="The line under the heading, like “Crisp shells, silky fillings, fresh fruit”"
-                      />
-                    </div>
-                  </>
-                ) : null}
                 <div className="field">
                   <label htmlFor="item-price">Price (EGP)</label>
                   <input id="item-price" name="price" type="number" min={1} step={1} required placeholder="120" />
@@ -715,6 +763,66 @@ export default function AdminPage() {
                   </button>
                 </div>
               </form>
+            ) : null}
+            {catModal ? (
+              <div className="modal-backdrop" role="presentation" onClick={closeCatModal}>
+                <div
+                  className="modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="cat-modal-title"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <form onSubmit={createCategory}>
+                    <h2 id="cat-modal-title">New category</h2>
+                    <div className="field">
+                      <label htmlFor="cat-en">Name (English)</label>
+                      <input
+                        id="cat-en"
+                        value={catName}
+                        onChange={(event) => setCatName(event.target.value)}
+                        maxLength={40}
+                        placeholder="Ramadan sweets"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="cat-ar">Name (Arabic, optional)</label>
+                      <input
+                        id="cat-ar"
+                        value={catNameAr}
+                        onChange={(event) => setCatNameAr(event.target.value)}
+                        maxLength={40}
+                        placeholder="حلويات رمضان"
+                        dir="rtl"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="cat-line">Line under the heading (optional)</label>
+                      <input
+                        id="cat-line"
+                        value={catLine}
+                        onChange={(event) => setCatLine(event.target.value)}
+                        maxLength={80}
+                        placeholder="Crisp shells, silky fillings, fresh fruit"
+                      />
+                    </div>
+                    {catError ? (
+                      <div className="alert alert--error" role="alert">
+                        {catError}
+                      </div>
+                    ) : null}
+                    <div className="modal__actions">
+                      <button className="btn" type="submit" disabled={catSaving}>
+                        {catSaving ? "Creating…" : "Create"}
+                      </button>
+                      <button className="admin-btn" type="button" onClick={closeCatModal}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
             ) : null}
             {customCategories.length ? (
               <div className="cat-list">

@@ -959,6 +959,31 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       return json({ ok: true, item, category: newCategory }, 201);
     }
 
+    // Create a category on its own, so the item form can keep whatever is typed.
+    if (segments[0] === "menu" && segments[1] === "category" && req.method === "POST") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      const nameEn = String(body.name_en ?? "").trim().slice(0, 40);
+      const nameAr = String(body.name_ar ?? "").trim().slice(0, 40);
+      const description = String(body.description_en ?? "").trim().slice(0, 80);
+      if (!nameEn) return json({ error: "Give the category a name." }, 400);
+      const categories = await readCustomCategories();
+      const taken = new Set([...CATEGORIES, ...categories.map((row) => row.id)]);
+      const base = slugify(nameEn);
+      let id = base;
+      let n = 2;
+      while (taken.has(id)) id = `${base}-${n++}`;
+      const category: CustomCategory = {
+        id,
+        name_en: nameEn,
+        name_ar: nameAr,
+        description_en: description,
+        description_ar: "",
+      };
+      await writeCustomCategories([...categories, category]);
+      return json({ ok: true, category }, 201);
+    }
+
     // Remove a category added from the admin form, only while it is empty.
     if (segments[0] === "menu" && segments[1] === "category" && req.method === "DELETE") {
       if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
