@@ -2190,3 +2190,23 @@ textarea {
   font: inherit;
   font-size: 0.85rem;
 }
+
+/* ---------- admin: editable item names ---------- */
+
+.menu-row__names .name-input {
+  width: 100%;
+  padding: 0.22rem 0.4rem;
+  font-size: 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.menu-row__names .name-input:hover,
+.menu-row__names .name-input:focus {
+  border-color: var(--line);
+  background: var(--white);
+}
+
+.menu-row__names .name-input::placeholder { color: #b7a99f; font-size: 0.78rem; }

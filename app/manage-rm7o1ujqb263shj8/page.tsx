@@ -260,7 +260,7 @@ export default function AdminPage() {
 
   async function saveItem(
     item: MenuItem,
-    patch: { price?: number; available?: boolean; stock_qty?: number | null },
+    patch: { price?: number; available?: boolean; stock_qty?: number | null; name_en?: string; name_ar?: string },
   ) {
     setSaving(item.id);
     const res = await fetch(apiUrl("/api/menu"), {
@@ -270,9 +270,25 @@ export default function AdminPage() {
       body: JSON.stringify({ id: item.id, ...patch }),
     });
     if (res.ok) {
-      setMenu((prev) => prev.map((m) => (m.id === item.id ? { ...m, ...patch } : m)));
-      setSavedMsg(`Saved ${item.name.en}`);
+      setMenu((prev) =>
+        prev.map((m) => {
+          if (m.id !== item.id) return m;
+          const next = { ...m, ...patch };
+          if (patch.name_en !== undefined || patch.name_ar !== undefined) {
+            next.name = {
+              en: patch.name_en !== undefined ? patch.name_en : m.name.en,
+              ar: patch.name_ar !== undefined ? patch.name_ar : m.name.ar,
+            };
+          }
+          return next;
+        }),
+      );
+      setSavedMsg(`Saved ${patch.name_en ?? item.name.en}`);
       window.setTimeout(() => setSavedMsg(""), 2000);
+    } else {
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      setSavedMsg(out.error || "Could not save that change.");
+      window.setTimeout(() => setSavedMsg(""), 3000);
     }
     setSaving(null);
   }
@@ -872,8 +888,28 @@ export default function AdminPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={item.image} alt="" />
                   <div className="menu-row__names">
-                    <span>{item.name.en}</span>
-                    {item.name.ar ? <small>{item.name.ar}</small> : null}
+                    <input
+                      className="input-sm name-input"
+                      defaultValue={item.name.en}
+                      title="Name in English"
+                      maxLength={60}
+                      onBlur={(event) => {
+                        const value = event.target.value.trim();
+                        if (value && value !== item.name.en) void saveItem(item, { name_en: value });
+                      }}
+                    />
+                    <input
+                      className="input-sm name-input"
+                      defaultValue={item.name.ar}
+                      title="Name in Arabic (optional)"
+                      maxLength={60}
+                      dir="rtl"
+                      placeholder="بالعربي (اختياري)"
+                      onBlur={(event) => {
+                        const value = event.target.value.trim();
+                        if (value !== item.name.ar) void saveItem(item, { name_ar: value });
+                      }}
+                    />
                   </div>
                   <div className="menu-row__names">
                     <small>{item.category}</small>
