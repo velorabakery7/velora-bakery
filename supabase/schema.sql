@@ -176,6 +176,22 @@ alter table public.order_attempts enable row level security;
 grant all privileges on public.order_attempts to service_role;
 grant usage, select on sequence public.order_attempts_id_seq to service_role;
 
+
+-- ---------------------------------------------------------------------------
+-- Admin activity log (logins, menu changes). See supabase/admin-activity.sql.
+-- ---------------------------------------------------------------------------
+create table if not exists public.admin_activity (
+  id bigserial primary key,
+  created_at timestamptz not null default now(),
+  kind text not null,
+  detail text not null default '',
+  ip text
+);
+create index if not exists admin_activity_created_at_idx on public.admin_activity (created_at desc);
+alter table public.admin_activity enable row level security;
+grant all privileges on public.admin_activity to service_role;
+grant usage, select on sequence public.admin_activity_id_seq to service_role;
+
 -- Only the server (service role) may call these.
 revoke execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() from public, anon, authenticated;
 grant execute on function public.reserve_stock(jsonb), public.release_stock(jsonb), public.next_order_number() to service_role;

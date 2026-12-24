@@ -18,6 +18,28 @@ const statusLabel: Record<OrderStatus, string> = {
   cancelled: "Cancelled",
 };
 
+function when(iso: string | null | undefined) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  login_ok: "Signed in",
+  login_failed: "Failed sign-in",
+  item_changed: "Item changed",
+  item_added: "Item added",
+  item_removed: "Item removed",
+  photo_uploaded: "Photo uploaded",
+  category_added: "Category added",
+  category_removed: "Category removed",
+  order_status: "Order status",
+  "2fa_enabled": "Two-factor turned on",
+  "2fa_disabled": "Two-factor turned off",
+  "2fa_setup_started": "Two-factor setup started",
+};
+
 function egp(n: number) {
   return `EGP ${new Intl.NumberFormat("en-EG").format(n)}`;
 }
@@ -49,8 +71,18 @@ async function shrinkPhoto(file: File): Promise<File> {
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
+  const [loginCode, setLoginCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [loginError, setLoginError] = useState("");
-  const [tab, setTab] = useState<"orders" | "menu">("orders");
+  const [tab, setTab] = useState<"orders" | "menu" | "activity">("orders");
+  const [twofa, setTwofa] = useState<{ enabled: boolean; enrolledAt: string | null } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; setupKey: string; otpauth: string } | null>(null);
+  const [setupCode, setSetupCode] = useState("");
+  const [secMsg, setSecMsg] = useState("");
+  const [secErr, setSecErr] = useState("");
+  const [secBusy, setSecBusy] = useState(false);
+  const [activity, setActivity] = useState<{ at: string; kind: string; detail: string; ip?: string }[]>([]);
+  const [activitySource, setActivitySource] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [mode, setMode] = useState<"supabase" | "local">("local");
@@ -108,6 +140,20 @@ export default function AdminPage() {
             description_en: String(cat.description_en ?? ""),
           })),
       );
+    }
+    const secRes = await fetch(apiUrl("/api/admin/2fa"), { cache: "no-store", credentials: "same-origin" });
+    if (secRes.ok) {
+      const sec = (await secRes.json()) as { enabled?: boolean; enrolledAt?: string | null };
+      setTwofa({ enabled: Boolean(sec.enabled), enrolledAt: sec.enrolledAt ?? null });
+    }
+    const logRes = await fetch(apiUrl("/api/admin/activity"), { cache: "no-store", credentials: "same-origin" });
+    if (logRes.ok) {
+      const log = (await logRes.json()) as {
+        entries?: { at: string; kind: string; detail: string; ip?: string }[];
+        source?: string;
+      };
+      setActivity(Array.isArray(log.entries) ? log.entries : []);
+      setActivitySource(log.source ?? "");
     }
     setLoading(false);
   }, []);
@@ -222,9 +268,20 @@ export default function AdminPage() {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, code: loginCode }),
     });
     if (!res.ok) {
+      const out = (await res.json().catch(() => ({}))) as { code?: string };
+      if (out.code === "totp_required") {
+        setNeedsCode(true);
+        return;
+      }
+      if (out.code === "totp_invalid") {
+        setNeedsCode(true);
+        setLoginCode("");
+        setLoginError("That code is not right. Wait for the next one and try again.");
+        return;
+      }
       setLoginError(
         res.status === 429
           ? "Too many wrong passwords. Try again in 15 minutes."
@@ -236,6 +293,8 @@ export default function AdminPage() {
     }
     // The server sets an HttpOnly cookie; the page never sees the session value.
     setPassword("");
+    setLoginCode("");
+    setNeedsCode(false);
     await load();
   }
 
@@ -243,6 +302,95 @@ export default function AdminPage() {
     await fetch(apiUrl("/api/admin/logout"), { method: "POST", credentials: "same-origin" });
     setAuthed(false);
     setOrders([]);
+    setSetup(null);
+    setTwofa(null);
+    setActivity([]);
+  }
+
+  async function refreshActivity() {
+    const res = await fetch(apiUrl("/api/admin/activity"), { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return;
+    const log = (await res.json()) as {
+      entries?: { at: string; kind: string; detail: string; ip?: string }[];
+      source?: string;
+    };
+    setActivity(Array.isArray(log.entries) ? log.entries : []);
+    setActivitySource(log.source ?? "");
+  }
+
+  async function startTwoFactor() {
+    setSecErr("");
+    setSecMsg("");
+    setSecBusy(true);
+    const res = await fetch(apiUrl("/api/admin/2fa/start"), { method: "POST", credentials: "same-origin" });
+    const out = (await res.json().catch(() => ({}))) as {
+      secret?: string;
+      setupKey?: string;
+      otpauth?: string;
+      error?: string;
+    };
+    setSecBusy(false);
+    if (!res.ok || !out.setupKey || !out.otpauth || !out.secret) {
+      setSecErr(out.error ?? "Could not start the setup. Try again.");
+      return;
+    }
+    setSetup({ secret: out.secret, setupKey: out.setupKey, otpauth: out.otpauth });
+    setSetupCode("");
+  }
+
+  async function confirmTwoFactor() {
+    setSecErr("");
+    setSecMsg("");
+    setSecBusy(true);
+    const res = await fetch(apiUrl("/api/admin/2fa/confirm"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: setupCode }),
+    });
+    const out = (await res.json().catch(() => ({}))) as { error?: string };
+    setSecBusy(false);
+    if (!res.ok) {
+      setSecErr(out.error ?? "That code did not work. Try the current one.");
+      return;
+    }
+    setSetup(null);
+    setSetupCode("");
+    setTwofa({ enabled: true, enrolledAt: new Date().toISOString() });
+    setSecMsg("Two-factor is on. Next time you sign in you will also enter a code from your app.");
+    void refreshActivity();
+  }
+
+  async function disableTwoFactor() {
+    setSecErr("");
+    setSecMsg("");
+    setSecBusy(true);
+    const res = await fetch(apiUrl("/api/admin/2fa/disable"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: setupCode }),
+    });
+    const out = (await res.json().catch(() => ({}))) as { error?: string };
+    setSecBusy(false);
+    if (!res.ok) {
+      setSecErr(out.error ?? "Enter the current code to turn it off.");
+      return;
+    }
+    setSetupCode("");
+    setTwofa({ enabled: false, enrolledAt: null });
+    setSecMsg("Two-factor is off. The password alone signs you in again.");
+    void refreshActivity();
+  }
+
+  async function copySetupKey() {
+    if (!setup) return;
+    try {
+      await navigator.clipboard.writeText(setup.secret);
+      setSecMsg("Key copied. Paste it into your authenticator app.");
+    } catch {
+      setSecMsg("Press and hold the key above to copy it.");
+    }
   }
 
   async function setStatus(orderNumber: string, status: OrderStatus) {
@@ -495,6 +643,24 @@ export default function AdminPage() {
               required
             />
           </div>
+          {needsCode ? (
+            <div className="field">
+              <label htmlFor="otp">Code from your authenticator app</label>
+              <input
+                id="otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                value={loginCode}
+                onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, ""))}
+                placeholder="123456"
+                autoFocus
+                required
+              />
+            </div>
+          ) : null}
           <button className="btn btn--block" type="submit">
             Sign in
           </button>
@@ -572,6 +738,17 @@ export default function AdminPage() {
             onClick={() => setTab("menu")}
           >
             Menu
+          </button>
+          <button
+            className="admin-tab"
+            role="tab"
+            aria-selected={tab === "activity"}
+            onClick={() => {
+              setTab("activity");
+              void refreshActivity();
+            }}
+          >
+            Activity
           </button>
         </div>
 
@@ -712,7 +889,7 @@ export default function AdminPage() {
               </div>
             )}
           </>
-        ) : (
+        ) : tab === "menu" ? (
           <>
             {savedMsg ? <div className="banner">{savedMsg}</div> : null}
             <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.7rem" }}>
@@ -1033,7 +1210,149 @@ export default function AdminPage() {
               ))}
             </div>
           </>
-        )}
+        ) : null}
+
+        {tab === "activity" ? (
+          <>
+            <div className="menu-row" style={{ display: "block", padding: "0.9rem 1rem" }}>
+              <strong style={{ display: "block", marginBottom: "0.4rem" }}>Two-factor sign-in</strong>
+              {twofa === null ? (
+                <p style={{ margin: 0, color: "#7b6a63", fontSize: "0.85rem" }}>Loading…</p>
+              ) : twofa.enabled ? (
+                <>
+                  <p style={{ margin: "0 0 0.6rem", fontSize: "0.85rem", color: "#7b6a63" }}>
+                    On{twofa.enrolledAt ? ` since ${when(twofa.enrolledAt)}` : ""}. Signing in needs the
+                    password and a code from your app.
+                  </p>
+                  {secMsg ? <div className="alert">{secMsg}</div> : null}
+                  {secErr ? <div className="alert alert--error">{secErr}</div> : null}
+                  <div className="field" style={{ maxWidth: 200 }}>
+                    <label htmlFor="offcode">Current code</label>
+                    <input
+                      id="offcode"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={setupCode}
+                      onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="123456"
+                    />
+                  </div>
+                  <div style={{ marginTop: "0.6rem" }}>
+                    <button
+                      className="admin-btn admin-btn--panel admin-btn--danger"
+                      type="button"
+                      onClick={() => void disableTwoFactor()}
+                      disabled={secBusy || setupCode.length !== 6}
+                    >
+                      {secBusy ? "Working…" : "Turn off two-factor"}
+                    </button>
+                  </div>
+                </>
+              ) : setup ? (
+                <>
+                  {secMsg ? <div className="alert">{secMsg}</div> : null}
+                  {secErr ? <div className="alert alert--error">{secErr}</div> : null}
+                  <p style={{ margin: "0 0 0.35rem", fontSize: "0.85rem" }}>
+                    <strong>1.</strong> In your authenticator app, choose “add account” and enter this key
+                    (or open the link below on this phone).
+                  </p>
+                  <code
+                    style={{
+                      display: "block",
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      fontSize: "1.05rem",
+                      letterSpacing: "0.14em",
+                      background: "#faf5ec",
+                      border: "1px solid var(--line)",
+                      borderRadius: 6,
+                      padding: "0.7rem 0.8rem",
+                      wordBreak: "break-all",
+                      userSelect: "all",
+                    }}
+                  >
+                    {setup.setupKey}
+                  </code>
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.6rem" }}>
+                    <button className="admin-btn admin-btn--panel" type="button" onClick={() => void copySetupKey()}>
+                      Copy key
+                    </button>
+                    <a className="admin-btn admin-btn--panel" href={setup.otpauth}>
+                      Open in the app
+                    </a>
+                  </div>
+                  <p style={{ margin: "0.9rem 0 0.35rem", fontSize: "0.85rem" }}>
+                    <strong>2.</strong> Enter the 6-digit code the app shows to finish.
+                  </p>
+                  <div className="field" style={{ maxWidth: 200 }}>
+                    <label htmlFor="setcode">Code from the app</label>
+                    <input
+                      id="setcode"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={setupCode}
+                      onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="123456"
+                    />
+                  </div>
+                  <div style={{ marginTop: "0.6rem" }}>
+                    <button
+                      className="admin-btn admin-btn--panel admin-btn--solid"
+                      type="button"
+                      onClick={() => void confirmTwoFactor()}
+                      disabled={secBusy || setupCode.length !== 6}
+                    >
+                      {secBusy ? "Checking…" : "Turn on two-factor"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p style={{ margin: "0 0 0.6rem", fontSize: "0.85rem", color: "#7b6a63" }}>
+                    Off. The password alone signs you in. Turn it on and you will also need a 6-digit code
+                    from your phone.
+                  </p>
+                  {secErr ? <div className="alert alert--error">{secErr}</div> : null}
+                  {secMsg ? <div className="alert">{secMsg}</div> : null}
+                  <button
+                    className="admin-btn admin-btn--panel admin-btn--solid"
+                    type="button"
+                    onClick={() => void startTwoFactor()}
+                    disabled={secBusy}
+                  >
+                    {secBusy ? "Starting…" : "Turn on two-factor"}
+                  </button>
+                </>
+              )}
+            </div>
+
+            <h2 style={{ fontSize: "1rem", margin: "1.4rem 0 0.6rem" }}>What happened here</h2>
+            {activity.length === 0 ? (
+              <p style={{ margin: 0, color: "#7b6a63", fontSize: "0.85rem" }}>
+                Nothing recorded yet. Sign-ins and menu changes show up here.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gap: "0.4rem" }}>
+                {activity.map((entry, index) => (
+                  <div
+                    className="menu-row"
+                    key={`${entry.at}-${index}`}
+                    style={{ display: "block", padding: "0.55rem 0.8rem", fontSize: "0.82rem" }}
+                  >
+                    <strong>{ACTIVITY_LABELS[entry.kind] ?? entry.kind}</strong>
+                    <div style={{ color: "#5a4a44" }}>{entry.detail}</div>
+                    <small style={{ color: "#7b6a63" }}>
+                      {when(entry.at)}
+                      {entry.ip ? ` · ${entry.ip}` : ""}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        ) : null}
       </div>
     </div>
   );

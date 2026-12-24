@@ -1,4 +1,5 @@
 import { normalizeEgPhone } from "../../lib/phone";
+import { formatSetupKey, newTotpSecret, otpauthUrl, verifyTotp } from "../../lib/admin-security";
 
 // Velora Bakery API — Cloudflare Pages Function.
 //
@@ -113,6 +114,8 @@ const DATA_BUCKET = "menu-data";
 const MENU_FILE = "items.json";
 const CATEGORY_FILE = "categories.json";
 const IMAGE_FILE = "images.json";
+const TWO_FA_FILE = "admin-2fa.json";
+const ACTIVITY_FILE = "activity.json";
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -324,6 +327,12 @@ async function pbkdf2Matches(input: string, stored: string): Promise<boolean> {
   if (parts.length !== 5 || parts[0] !== "pbkdf2" || parts[1] !== "sha256") return false;
   const iterations = Number(parts[2]);
   if (!Number.isFinite(iterations) || iterations < 10000) return false;
+  // Cloudflare Workers rejects PBKDF2 above 100,000 iterations, which would
+  // turn every sign-in into a 500. Refuse the hash loudly instead.
+  if (iterations > 100_000) {
+    console.error("ADMIN_PASSWORD_HASH uses more than 100000 PBKDF2 iterations; regenerate it at 100000");
+    return false;
+  }
   const salt = b64ToBytes(parts[3]);
   const expected = b64ToBytes(parts[4]);
   if (!salt || !expected || !expected.length) return false;
@@ -832,6 +841,69 @@ function rowToOrder(row: Record<string, unknown>) {
   };
 }
 
+/* ---------------------------- two-factor ----------------------------- */
+
+/**
+ * The TOTP secret lives in the private data bucket, not in an env var, so she
+ * can enrol herself from the admin page without anyone redeploying. Two-factor
+ * is only required once `enabled` is true, which happens after she confirms a
+ * code from her own phone; until then the password alone still signs her in.
+ */
+type TwoFactor = { secret?: string; pending?: string; enabled?: boolean; enrolledAt?: string };
+
+async function readTwoFactor(): Promise<TwoFactor> {
+  const data = await readJsonFile(TWO_FA_FILE);
+  return data && typeof data === "object" ? (data as TwoFactor) : {};
+}
+
+async function writeTwoFactor(value: TwoFactor) {
+  await writeJsonFile(TWO_FA_FILE, value);
+}
+
+/* --------------------------- activity log ---------------------------- */
+// Table first (admin_activity, created by supabase/admin-activity.sql). Until
+// that table exists the entries go to a capped JSON file, so the log works from
+// the first deploy and upgrades itself the moment she pastes the SQL.
+
+type ActivityEntry = { at: string; kind: string; detail: string; ip?: string };
+
+async function logActivity(kind: string, detail: string, req: Request) {
+  const ip = (req.headers.get("cf-connecting-ip") ?? "").slice(0, 64);
+  const row = { kind, detail: detail.slice(0, 300), ip };
+  try {
+    const res = await rest("admin_activity", { method: "POST", body: JSON.stringify(row) });
+    if (res.ok) return;
+  } catch {
+    /* table missing: fall through to the file */
+  }
+  try {
+    const data = await readJsonFile(ACTIVITY_FILE);
+    const entries: ActivityEntry[] = Array.isArray(data) ? (data as ActivityEntry[]) : [];
+    entries.push({ at: new Date().toISOString(), ...row });
+    await writeJsonFile(ACTIVITY_FILE, entries.slice(-200));
+  } catch {
+    /* never let the log break the action it records */
+  }
+}
+
+async function readActivity(limit = 50): Promise<{ entries: ActivityEntry[]; source: string }> {
+  try {
+    const res = await rest(`admin_activity?select=created_at,kind,detail,ip&order=created_at.desc&limit=${limit}`);
+    if (res.ok) {
+      const rows = (await res.json()) as { created_at: string; kind: string; detail: string; ip: string }[];
+      return {
+        entries: rows.map((r) => ({ at: r.created_at, kind: r.kind, detail: r.detail, ip: r.ip })),
+        source: "table",
+      };
+    }
+  } catch {
+    /* table missing: read the file instead */
+  }
+  const data = await readJsonFile(ACTIVITY_FILE);
+  const entries = Array.isArray(data) ? (data as ActivityEntry[]) : [];
+  return { entries: entries.slice(-limit).reverse(), source: "file" };
+}
+
 /* -------------------------------- router ------------------------------- */
 
 type PagesContext<E> = { request: Request; env: E };
@@ -850,6 +922,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
     if (segments[0] === "admin" && segments[1] === "login" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       const password = String((body as { password?: string }).password ?? "");
+      const code = String((body as { code?: string }).code ?? "").replace(/\D/g, "").slice(0, 8);
       // Fail closed before anything else: with no password and no session
       // secret there is no safe way to sign anyone in, so the login stays shut
       // rather than guessing a default.
@@ -871,14 +944,98 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       }
       if (!(await passwordMatches(password))) {
         await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
+        await logActivity("login_failed", "wrong password", req);
         return json({ error: "Wrong password" }, 401);
       }
+      // Two-factor only applies once she has enrolled and confirmed a code from
+      // her own phone. A wrong code counts against the same lockout as a wrong
+      // password, so six digits cannot be brute-forced.
+      const twoFactor = await readTwoFactor();
+      if (twoFactor.enabled && twoFactor.secret) {
+        if (!code) {
+          return json(
+            { error: "Enter the 6-digit code from your authenticator app.", code: "totp_required" },
+            401,
+          );
+        }
+        if (!(await verifyTotp(twoFactor.secret, code))) {
+          await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
+          await logActivity("login_failed", "wrong two-factor code", req);
+          return json(
+            { error: "That code is not right. Check your app and try the current one.", code: "totp_invalid" },
+            401,
+          );
+        }
+      }
       const token = await createToken();
-      return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token, ADMIN_COOKIE_AGE) });
+      await logActivity("login_ok", twoFactor.enabled ? "password + authenticator code" : "password only", req);
+      return json({ ok: true, twoFactor: Boolean(twoFactor.enabled) }, 200, {
+        "Set-Cookie": sessionCookie(token, ADMIN_COOKIE_AGE),
+      });
     }
 
     if (segments[0] === "admin" && segments[1] === "logout") {
       return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
+    }
+
+    // Two-factor status, enrolment and removal. All of it needs a session.
+    if (segments[0] === "admin" && segments[1] === "2fa") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+
+      if (segments.length === 2 && req.method === "GET") {
+        const state = await readTwoFactor();
+        return json({ enabled: Boolean(state.enabled), enrolledAt: state.enrolledAt ?? null });
+      }
+
+      if (segments[2] === "start" && req.method === "POST") {
+        const state = await readTwoFactor();
+        if (state.enabled) return json({ error: "Two-factor is already on.", code: "already" }, 400);
+        const secret = newTotpSecret();
+        // Kept as pending until she confirms a code, so a half-finished setup
+        // can never lock her out.
+        await writeTwoFactor({ ...state, pending: secret, enabled: false });
+        await logActivity("2fa_setup_started", "setup key shown", req);
+        return json({
+          secret,
+          setupKey: formatSetupKey(secret),
+          otpauth: otpauthUrl(secret, "velorabakery.com", "Velora Bakery"),
+        });
+      }
+
+      if (segments[2] === "confirm" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { code?: string };
+        const state = await readTwoFactor();
+        if (state.enabled) return json({ error: "Two-factor is already on.", code: "already" }, 400);
+        if (!state.pending) return json({ error: "Start the setup again.", code: "no_pending" }, 400);
+        if (!(await verifyTotp(state.pending, String(body.code ?? "")))) {
+          return json({ error: "That code is not right. Check the app and try the current one.", code: "totp_invalid" }, 400);
+        }
+        await writeTwoFactor({
+          secret: state.pending,
+          enabled: true,
+          enrolledAt: new Date().toISOString(),
+        });
+        await logActivity("2fa_enabled", "enrolled from the admin page", req);
+        return json({ ok: true, enabled: true });
+      }
+
+      if (segments[2] === "disable" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { code?: string };
+        const state = await readTwoFactor();
+        if (!state.enabled) return json({ ok: true, enabled: false });
+        if (!(await verifyTotp(String(state.secret ?? ""), String(body.code ?? "")))) {
+          return json({ error: "Enter the current code to turn two-factor off.", code: "totp_invalid" }, 400);
+        }
+        await writeTwoFactor({ enabled: false });
+        await logActivity("2fa_disabled", "turned off from the admin page", req);
+        return json({ ok: true, enabled: false });
+      }
+    }
+
+    if (segments[0] === "admin" && segments[1] === "activity" && req.method === "GET") {
+      if (!(await isAdmin(req))) return json({ error: "Unauthorized" }, 401);
+      const log = await readActivity(60);
+      return json(log);
     }
 
     // /menu
@@ -916,6 +1073,16 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         patch.image_url = newPhoto;
       }
 
+      // What to write in the activity log: the fields she actually changed.
+      const changes: string[] = [];
+      if (patch.price !== undefined) changes.push(`price ${patch.price}`);
+      if (patch.available !== undefined) changes.push(patch.available ? "available" : "unavailable");
+      if (patch.stock_qty !== undefined) changes.push(`stock ${patch.stock_qty ?? "none"}`);
+      if (patch.name_en !== undefined) changes.push(`name "${patch.name_en}"`);
+      if (patch.name_ar !== undefined) changes.push("Arabic name");
+      if (newPhoto) changes.push("photo replaced");
+      const changeText = `${id}: ${changes.join(", ") || "no change"}`;
+
       // Items added from the admin form are not in the table: they live in the
       // Storage file, so price / stock / availability edits go there.
       const items = await readCustomItems();
@@ -932,6 +1099,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         if (newPhoto && customItem.image_url && customItem.image_url !== newPhoto) {
           await releasePhoto(customItem.image_url);
         }
+        await logActivity("item_changed", changeText, req);
         return json({ ok: true });
       }
 
@@ -946,12 +1114,16 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
 
       // The table has no image column: only send the fields it really has.
       const { image_url: _photo, ...tablePatch } = patch;
-      if (Object.keys(tablePatch).length === 0) return json({ ok: true });
+      if (Object.keys(tablePatch).length === 0) {
+        if (changes.length) await logActivity("item_changed", changeText, req);
+        return json({ ok: true });
+      }
       const res = await rest(`menu_items?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
         body: JSON.stringify({ ...tablePatch, updated_at: new Date().toISOString() }),
       });
       if (!res.ok) throw new Error(`menu update failed: ${res.status} ${await res.text()}`);
+      await logActivity("item_changed", changeText, req);
       return json({ ok: true });
     }
 
@@ -1025,7 +1197,9 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       await writeCustomItems([...items, item]);
       if (newCategory) {
         await writeCustomCategories([...categories, newCategory]);
+        await logActivity("category_added", `${newCategory.id} (${newCategory.name_en})`, req);
       }
+      await logActivity("item_added", `${item.id} (${nameEn}) ${Math.round(price)} EGP`, req);
       return json({ ok: true, item, category: newCategory }, 201);
     }
 
@@ -1043,6 +1217,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       if (!PHOTO_TYPES[photo.type]) return json({ error: "Use a JPG, PNG or WebP photo." }, 415);
       if (photo.size > PHOTO_MAX_BYTES) return json({ error: "That photo is too large. Please use one under 5 MB." }, 413);
       const url = await uploadPhoto(photo);
+      await logActivity("photo_uploaded", `${String(form.get("id") ?? "") || "item"} new photo file`, req);
       return json({ ok: true, url }, 201);
     }
 
@@ -1068,6 +1243,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         description_ar: "",
       };
       await writeCustomCategories([...categories, category]);
+      await logActivity("category_added", `${category.id} (${nameEn})`, req);
       return json({ ok: true, category }, 201);
     }
 
@@ -1091,6 +1267,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
         );
       }
       await writeCustomCategories(categories.filter((row) => row.id !== id));
+      await logActivity("category_removed", id, req);
       return json({ ok: true });
     }
 
@@ -1105,6 +1282,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
       await writeCustomItems(items.filter((row) => row.id !== id));
       // Its photo goes only if no other item still uses the same file.
       await releasePhoto(String(target.image_url ?? ""));
+      await logActivity("item_removed", `${id} (${target.name_en ?? id})`, req);
       return json({ ok: true });
     }
 
@@ -1185,6 +1363,7 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
           await releaseStock(items.map((i) => ({ id: i.id, qty: Number(i.qty) || 0 })));
         }
 
+        await logActivity("order_status", `${number} ${previous || "?"} → ${status}`, req);
         return json({ ok: true, status });
       }
     }

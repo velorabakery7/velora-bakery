@@ -1798,6 +1798,24 @@ textarea {
 .admin-btn--solid { background: var(--cream); color: var(--burgundy); border-color: var(--cream); }
 .admin-btn--solid:hover { background: #fff; }
 
+/* Buttons on a white card (the security panel), where the header styling
+   would render as invisible cream-on-white. */
+.admin-btn--panel {
+  background: var(--white);
+  border-color: rgba(74, 18, 32, 0.28);
+  color: var(--burgundy);
+}
+.admin-btn--panel:hover { border-color: var(--burgundy); background: var(--white); }
+.admin-btn--panel.admin-btn--danger { color: #8c2f3a; border-color: rgba(140, 47, 58, 0.35); }
+.admin-btn--panel.admin-btn--danger:hover { border-color: #8c2f3a; background: var(--white); }
+.admin-btn--panel.admin-btn--solid {
+  background: var(--burgundy);
+  border-color: var(--burgundy);
+  color: var(--cream);
+}
+.admin-btn--panel.admin-btn--solid:hover { background: #5d1626; }
+.admin-btn--panel:disabled { opacity: 0.55; }
+
 .admin-body { padding: clamp(1rem, 3vw, 2rem); max-width: 1200px; margin-inline: auto; }
 
 .admin-tabs {

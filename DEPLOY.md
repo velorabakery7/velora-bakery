@@ -80,3 +80,9 @@ Written down so nobody has to remember it under pressure.
 - Admin sessions: HMAC-signed, HttpOnly, Secure, SameSite=Strict, 12-hour expiry; sign-out clears the cookie.
 - Login is locked out for 15 minutes after 5 wrong passwords from one address; order creation needs a Turnstile token plus 30 orders/hour/address.
 - Any non-production build must set `STAGING_NOINDEX=1` so `npm run build:static` adds `X-Robots-Tag: noindex` and a full-disallow `robots.txt`.
+
+### Admin sign-in (Dec 24)
+
+- The admin password is stored **hashed** in `ADMIN_PASSWORD_HASH`, never in plain text. Format: `pbkdf2$sha256$<iterations>$<salt b64>$<hash b64>`. Cloudflare Workers rejects PBKDF2 above **100,000 iterations**, so use exactly 100,000; the app refuses a higher count instead of failing at sign-in.
+- Two-factor is off until the owner turns it on in the admin (Activity tab). The TOTP secret is stored in the private `menu-data` bucket (`admin-2fa.json`), so enrolment needs no redeploy and no env change. Turning it off needs a current code; if the phone is lost, delete `admin-2fa.json` with the service key.
+- Activity log: `supabase/admin-activity.sql` creates `public.admin_activity` (RLS on, no policies, service role only). Until that table exists the same entries go to `activity.json` in the private bucket, capped at 200. Run the SQL once and the log switches over with no redeploy.
