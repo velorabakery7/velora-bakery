@@ -1,12 +1,10 @@
 /**
  * Static build for Cloudflare Pages.
  *
- * The site is exported as plain HTML/CSS/JS. The Next.js route handlers under
- * app/api only exist on the server host (Netlify), so they are parked outside
- * the app directory for the duration of this build and put back afterwards.
- * Orders, menu edits and admin auth on the static host are served by the
- * Cloudflare Pages Function in functions/api (same origin, /api/*), which talks
- * to Supabase.
+ * The site is exported as plain HTML/CSS/JS. Every JSON route is the Cloudflare
+ * Pages Function in functions/api (same origin, /api/*), which talks to
+ * Supabase; there are no Next route handlers any more. The parking step below
+ * stays only so an older checkout that still has app/api builds the same way.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

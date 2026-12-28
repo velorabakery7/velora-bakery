@@ -1,5 +1,5 @@
 import { normalizeEgPhone } from "../../lib/phone";
-import { formatSetupKey, newTotpSecret, otpauthUrl, verifyTotp } from "../../lib/admin-security";
+import { formatSetupKey, newTotpSecret, otpauthUrl, verifyTotp, verifyTotpStep } from "../../lib/admin-security";
 
 // Velora Bakery API — Cloudflare Pages Function.
 //
@@ -865,7 +865,7 @@ function rowToOrder(row: Record<string, unknown>) {
  * is only required once `enabled` is true, which happens after she confirms a
  * code from her own phone; until then the password alone still signs her in.
  */
-type TwoFactor = { secret?: string; pending?: string; enabled?: boolean; enrolledAt?: string };
+type TwoFactor = { secret?: string; pending?: string; enabled?: boolean; enrolledAt?: string; lastStep?: number };
 
 async function readTwoFactor(): Promise<TwoFactor> {
   const data = await readJsonFile(TWO_FA_FILE);
@@ -974,14 +974,25 @@ export const onRequest = async (context: PagesContext<Env>): Promise<Response> =
             401,
           );
         }
-        if (!(await verifyTotp(twoFactor.secret, code))) {
+        const step = await verifyTotpStep(twoFactor.secret, code);
+        const usedStep = Number(twoFactor.lastStep ?? 0);
+        // step < 0 is a wrong code; step <= usedStep is a code that already
+        // signed someone in, so it is refused even inside its window.
+        if (step < 0 || step <= usedStep) {
           await rest("login_attempts", { method: "POST", body: JSON.stringify({ ip }) }).catch(() => undefined);
-          await logActivity("login_failed", "wrong two-factor code", req);
+          await logActivity(
+            "login_failed",
+            step < 0 ? "wrong two-factor code" : "two-factor code already used",
+            req,
+          );
           return json(
             { error: "That code is not right. Check your app and try the current one.", code: "totp_invalid" },
             401,
           );
         }
+        // Record the accepted step before the session exists, so a code cannot
+        // be replayed. A failed write here costs the replay guard, not the login.
+        await writeTwoFactor({ ...twoFactor, lastStep: step }).catch(() => undefined);
       }
       const token = await createToken();
       await logActivity("login_ok", twoFactor.enabled ? "password + authenticator code" : "password only", req);

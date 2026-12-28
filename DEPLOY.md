@@ -32,11 +32,14 @@ to Supabase.
 Supabase no longer grants table privileges to `service_role` automatically; the
 grants at the end of that file are required or every API call returns 403.
 
-## Netlify
+## Hosts
 
-The old Netlify project (`velora-bakery-eg`) was deleted on 3 December 2026,
-along with `netlify.toml`. Netlify is unreachable on Egyptian ISPs and its
-free plan charged credits per deploy, so Cloudflare Pages is the only host.
+Cloudflare Pages is the only host. The old Netlify project (`velora-bakery-eg`)
+was deleted on 3 December 2026, along with `netlify.toml`, and the Next API route
+handlers and `lib/auth.ts` that only that host used were deleted on 28 December
+2026: they carried a second, weaker admin login (an unsalted SHA-256 compare with
+no lockout and no two-factor). Do not reintroduce a server build. The one API is
+the Pages Function in `functions/api`, and the one admin login is in it too.
 
 ## Per-item stock
 

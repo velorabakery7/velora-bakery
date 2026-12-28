@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   images: { unoptimized: true },
-  // Static export is used for the Cloudflare Pages build; the Netlify build
-  // keeps the server route handlers.
+  // The site is a static export for Cloudflare Pages. There is no server build:
+  // every JSON route is the Pages Function in functions/api.
   ...(process.env.NEXT_STATIC_EXPORT ? { output: "export" as const, trailingSlash: true } : {}),
 };
 

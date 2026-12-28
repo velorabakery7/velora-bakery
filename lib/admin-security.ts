@@ -78,19 +78,27 @@ async function totpAt(secret: string, counter: number): Promise<string> {
 /**
  * Accept the current 30-second code and one step either side, to allow for a
  * phone whose clock is a little off. Codes must be exactly six digits.
+ *
+ * Returns the 30-second step that matched, or -1. The caller records the step
+ * it accepted, so the same six digits cannot be used a second time: without
+ * that, an intercepted code stays usable for the whole window it covers.
  */
-export async function verifyTotp(secret: string, code: string, now = Date.now()): Promise<boolean> {
+export async function verifyTotpStep(secret: string, code: string, now = Date.now()): Promise<number> {
   const digits = String(code ?? "").replace(/\D/g, "");
-  if (digits.length !== 6) return false;
+  if (digits.length !== 6) return -1;
   const counter = Math.floor(now / 1000 / 30);
-  let match = false;
   for (let drift = -1; drift <= 1; drift++) {
     const expected = await totpAt(secret, counter + drift);
     let diff = 0;
     for (let i = 0; i < 6; i++) diff |= expected.charCodeAt(i) ^ digits.charCodeAt(i);
-    if (diff === 0) match = true;
+    if (diff === 0) return counter + drift;
   }
-  return match;
+  return -1;
+}
+
+/** Boolean form, for the paths that only need "is this code valid". */
+export async function verifyTotp(secret: string, code: string, now = Date.now()): Promise<boolean> {
+  return (await verifyTotpStep(secret, code, now)) >= 0;
 }
 
 /** The otpauth:// link an authenticator app opens straight from a tap. */
