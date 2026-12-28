@@ -84,6 +84,13 @@ Written down so nobody has to remember it under pressure.
 - Login is locked out for 15 minutes after 5 wrong passwords from one address; order creation needs a Turnstile token plus 30 orders/hour/address.
 - Any non-production build must set `STAGING_NOINDEX=1` so `npm run build:static` adds `X-Robots-Tag: noindex` and a full-disallow `robots.txt`.
 
+### Turnstile hostnames (Dec 28)
+
+- The widget is bound to a **hostname list** in the Cloudflare dashboard (Turnstile > the widget > Settings > Hostnames). If the live host is not on that list the widget still renders, but it issues no token, so every real customer is told "We could not confirm you are a person" while the Function correctly answers 400 to a tokenless POST. Nothing in the API logs points at the widget, so it reads exactly like a wrong secret.
+- Check the hostname list before touching `TURNSTILE_SECRET`. Every host that serves checkout must be listed: `velorabakery.com`, `www.velorabakery.com`, and the `pages.dev` host for previews and staging if orders can be placed there.
+- The Function tells the two apart: `turnstile: order arrived with no token` means the widget handed the page nothing (hostname list, CSP, or script blocked); `turnstile: siteverify rejected [...]` carries Cloudflare's own error code, and `invalid-input-secret` is the only one that means a bad secret.
+- Dec 28: the dashboard showed 14 challenges and 6 solved with no siteverify traffic at all. The live host was missing from the widget's hostname list. Adding it fixed checkout with no code change and no deploy.
+
 ### Admin sign-in (Dec 24)
 
 - The admin password is stored **hashed** in `ADMIN_PASSWORD_HASH`, never in plain text. Format: `pbkdf2$sha256$<iterations>$<salt b64>$<hash b64>`. Cloudflare Workers rejects PBKDF2 above **100,000 iterations**, so use exactly 100,000; the app refuses a higher count instead of failing at sign-in.

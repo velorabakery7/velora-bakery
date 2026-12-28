@@ -453,14 +453,26 @@ async function isAdmin(req: Request): Promise<boolean> {
 async function turnstileOk(token: string, ip: string): Promise<boolean> {
   const secret = CFG.TURNSTILE_SECRET ?? "";
   if (!secret) return true;
-  if (!token) return false;
+  if (!token) {
+    // The widget handed the page nothing, so there is nothing to verify. Worth a
+    // line: it is the difference between "the widget failed" and "the secret is
+    // wrong", and both look identical to the customer.
+    console.warn("turnstile: order arrived with no token");
+    return false;
+  }
   try {
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
       body: new URLSearchParams({ secret, response: token, remoteip: ip }),
     });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { success?: boolean };
+    if (!res.ok) {
+      console.warn("turnstile: siteverify http", res.status, (await res.text()).slice(0, 200));
+      return false;
+    }
+    const data = (await res.json()) as { success?: boolean; "error-codes"?: string[] };
+    if (data.success !== true) {
+      console.warn("turnstile: siteverify rejected", JSON.stringify(data["error-codes"] ?? []), "token length", token.length);
+    }
     return data.success === true;
   } catch (err) {
     console.error("turnstile check failed", err);
