@@ -724,8 +724,16 @@ async function createOrder(input: Record<string, unknown>) {
       const full = await rest(`orders?select=*&id=eq.${encodeURIComponent(String(dupe.id))}&limit=1`);
       const [row] = full.ok ? ((await full.json()) as Record<string, unknown>[]) : [];
       if (row) {
-        const { emailStatus: _hidden, ...pub } = rowToOrder(row);
-        return json({ order: pub, duplicate: true }, 200);
+        // The double-tap answer only has to reach the customer's own
+        // confirmation page, which needs the order number and its key. The full
+        // record would hand a stranger's name, phone, address and notes to
+        // anyone who guesses a phone number and the same basket inside the
+        // 90-second window.
+        const pub = rowToOrder(row);
+        return json(
+          { order: { id: pub.id, orderNumber: pub.orderNumber, total: pub.total }, duplicate: true },
+          200,
+        );
       }
     }
     const samePhone = recent.filter((r) => r.phone === phone).length;
