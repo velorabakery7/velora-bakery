@@ -6,6 +6,7 @@ import { isSoldOut, maxQty, showsLowStock, type MenuItem } from "@/lib/menu";
 import type { Locale } from "@/lib/site";
 import { useCart } from "./CartProvider";
 import { Minus, Plus } from "./icons";
+import { photoProps } from "@/lib/photo";
 
 export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }) {
   const d = t(locale);
@@ -52,7 +53,7 @@ export function ProductCard({ item, locale }: { item: MenuItem; locale: Locale }
       <div className="product__media">
         {item.badge === "bestseller" && <span className="product__badge">{d.menu.bestseller}</span>}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.image} alt={name} loading="lazy" />
+        <img src={item.image} alt={name} loading="lazy" {...photoProps(item.image)} />
         {soldOut && <span className="product__soldout">{d.menu.soldOut}</span>}
       </div>
       <div className="product__body">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { photoProps } from "@/lib/photo";
 import type { MenuItem } from "@/lib/menu";
 import { apiUrl } from "@/lib/api";
 import { categories as menuCategories, menu as staticMenu } from "@/lib/menu";
@@ -1107,7 +1108,7 @@ export default function AdminPage() {
               {(menuFilter === "__all" ? menu : menu.filter((m) => m.category === menuFilter)).map((item) => (
                 <div className="menu-row" key={item.id}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.image} alt="" />
+                  <img src={item.image} alt="" {...photoProps(item.image)} />
                   <div className="menu-row__names">
                     <input
                       className="input-sm name-input"

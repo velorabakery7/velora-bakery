@@ -10,6 +10,7 @@ import { site } from "@/lib/site";
 import { useCart } from "./CartProvider";
 import { useLiveMenu } from "@/lib/use-menu";
 import { Close, Minus, Plus } from "./icons";
+import { photoProps } from "@/lib/photo";
 
 export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] }) {
   const d = t(locale);
@@ -59,7 +60,7 @@ export function CartDrawer({ locale, menu }: { locale: Locale; menu: MenuItem[] 
             items.map(({ item, qty }) => (
               <div className="cart-line" key={item.id}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.image} alt={item.name[locale]} />
+                <img src={item.image} alt={item.name[locale]} {...photoProps(item.image)} />
                 <div>
                   <h3>{item.name[locale]}</h3>
                   <span className="cart-line__price">{formatPrice(item.price, locale)}</span>
