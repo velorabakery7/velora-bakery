@@ -16,6 +16,18 @@ import { Chevron } from "./icons";
 
 type Fulfilment = "delivery" | "pickup";
 
+/** A random v4 uuid. crypto.randomUUID is missing on older iOS Safari. */
+function newRequestId(): string {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === "function") return c.randomUUID();
+  const b = new Uint8Array(16);
+  c.getRandomValues(b);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (n) => n.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[] }) {
   const d = t(locale);
   const router = useRouter();
@@ -47,6 +59,10 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
   // unless Cloudflare decides a visitor needs a check.
   const captchaBox = useRef<HTMLDivElement | null>(null);
   const captchaWidget = useRef<string | null>(null);
+  // One id per basket. If the same order has to be sent twice, a double tap or
+  // a retry after a failed check, both copies carry the same id, so the server
+  // can tell a repeat from a second order. It changes when the basket changes.
+  const requestId = useRef<{ sig: string; id: string } | null>(null);
 
   // The form only exists once the basket has loaded, so the widget is mounted
   // from the box's own ref rather than from a mount effect.
@@ -111,6 +127,11 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
       return;
     }
 
+    const sig = JSON.stringify(items.map((l) => [l.item.id, l.qty]).sort());
+    if (!requestId.current || requestId.current.sig !== sig) {
+      requestId.current = { sig, id: newRequestId() };
+    }
+
     setBusy(true);
     try {
       const captcha = await turnstileToken(captchaWidget.current);
@@ -118,6 +139,7 @@ export function CheckoutForm({ locale, menu }: { locale: Locale; menu: MenuItem[
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId: requestId.current?.id,
           turnstileToken: captcha,
           customerName: form.name,
           phone,

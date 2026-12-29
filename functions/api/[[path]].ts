@@ -754,6 +754,18 @@ async function createOrder(input: Record<string, unknown>) {
     }
   }
 
+  // The order's primary key doubles as its idempotency key. The browser makes
+  // one per basket and reuses it if it has to send the same order again, so two
+  // copies of one submission that arrive at the same moment collide on the
+  // primary key instead of both becoming orders. Anything that is not a UUID
+  // gets a fresh key, which is the old behaviour.
+  const wantedId = String(body.requestId ?? "").trim().toLowerCase();
+  const orderId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+    wantedId,
+  )
+    ? wantedId
+    : crypto.randomUUID();
+
   // Stock: one atomic database call reserves every tracked item, so two
   // customers ordering the last unit at the same time cannot both win.
   const stockLine = items.map((i) => ({ id: i.id, qty: i.qty }));
@@ -786,6 +798,7 @@ async function createOrder(input: Record<string, unknown>) {
     throw err;
   }
   const order = {
+    id: orderId,
     order_number: orderNumber,
     status: "new",
     customer_name: customerName,
@@ -810,6 +823,24 @@ async function createOrder(input: Record<string, unknown>) {
       headers: { Prefer: "return=representation" },
       body: JSON.stringify(order),
     });
+    if (res.status === 409) {
+      // This is the same submission arriving twice at once, and the other copy
+      // won. Hand back that order, and give this copy's reservation back
+      // because the order it was taken for is not going to exist. The phone
+      // check keeps a guessed id from answering with a stranger's order.
+      const again = await rest(
+        `orders?select=*&id=eq.${encodeURIComponent(orderId)}&limit=1`,
+      );
+      const [row] = again.ok ? ((await again.json()) as Record<string, unknown>[]) : [];
+      if (row && row.phone === phone) {
+        await releaseStock(stockLine);
+        const pub = rowToOrder(row);
+        return json(
+          { order: { id: pub.id, orderNumber: pub.orderNumber, total: pub.total }, duplicate: true },
+          200,
+        );
+      }
+    }
     if (!res.ok) throw new Error(`insert failed: ${res.status} ${await res.text()}`);
     inserted = true;
     saved = ((await res.json()) as Record<string, unknown>[])[0] ?? {};
