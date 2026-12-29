@@ -71,7 +71,12 @@ Written down so nobody has to remember it under pressure.
 
 - **Rollback a bad deploy:** Cloudflare dashboard → Workers & Pages → `velora-bakery` → Deployments → pick the last good one → "Rollback to this deployment". Deployments are immutable, so this restores the exact code and assets.
 - **Known good deployment at the time of the Dec 24 security pass:** `db08428d` (before the admin add-item launch). Newer, also verified: `00ccdd03`.
-- **Roll back a bad data change:** the JSON files live in the private `menu-data` bucket (`items.json`, `categories.json`, `images.json`); photos live in the public `menu` bucket under `img/`. Every night the whole database and both buckets are exported to the private repo `velorabakery7/velora-bakery-backups` (workflow "Nightly backup", ~02:10 UTC). Restore by running that export's SQL in the Supabase SQL editor and re-uploading the bucket files.
+- **Roll back a bad data change:** every night at 01:17 UTC (03:17 Cairo) the workflow "Nightly backup" exports to the private repo `velorabakery7/velora-bakery-backups`:
+  - the `orders`, `menu_items` and `order_counters` tables, into `backups/YYYY-MM-DD.json` and `backups/latest.json`;
+  - the menu storage objects the site actually reads: `menu-data/items.json`, `menu-data/categories.json`, `menu-data/images.json`, and every photo under `menu/img/`. The two hot chocolates live only in `items.json` and never in the `menu_items` table, so the table dump alone would restore a menu missing them. Small JSON files are inlined in the daily file; photos are stored once by sha256 in `bucket/` and referenced, which keeps a daily file around 20 KB.
+
+  Restore with that repo's `scripts/restore.py`: run it with `--dry-run` first to see the row counts and the object list with checksums checked, then run it for real. It upserts the tables on their primary keys and re-uploads the storage objects. `--only orders` or `--only buckets` narrows it. The buckets must exist with their original settings first (`menu-data` private, `application/json`, 1 MB; `menu` public, jpeg/png/webp/json, 5 MB); a restore uploads each object with the mime type recorded at backup time.
+  - Not covered, on purpose: `menu-data/admin-2fa.json` (the two-factor secret; if it is lost, delete the file and re-enrol) and `menu-data/activity.json` (a rolling admin log). Photos and menu JSON are covered, so a restore returns the shop as customers see it.
 - **Database rebuild:** `supabase/schema.sql` is the complete definition (tables, RLS, grants, functions). Run it in the SQL editor; it is idempotent.
 
 ## Security notes for this build
