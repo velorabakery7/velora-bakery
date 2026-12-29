@@ -773,7 +773,12 @@ async function createOrder(input: Record<string, unknown>) {
     );
   }
 
+  // From here to the insert the stock is already taken. Anything that goes
+  // wrong has to give it back, or the item stays short with no order to show
+  // for it: a tracked item with one or two left closes itself that way.
   let orderNumber: string;
+  let saved: Record<string, unknown> = {};
+  let inserted = false;
   try {
     orderNumber = await nextOrderNumber();
   } catch (err) {
@@ -799,16 +804,23 @@ async function createOrder(input: Record<string, unknown>) {
     locale: "en", // English only for now (was: body.locale === "ar" ? "ar" : "en")
   };
 
-  const res = await rest("orders", {
-    method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify(order),
-  });
-  if (!res.ok) {
-    await releaseStock(stockLine);
-    throw new Error(`insert failed: ${res.status} ${await res.text()}`);
+  try {
+    const res = await rest("orders", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify(order),
+    });
+    if (!res.ok) throw new Error(`insert failed: ${res.status} ${await res.text()}`);
+    inserted = true;
+    saved = ((await res.json()) as Record<string, unknown>[])[0] ?? {};
+  } catch (err) {
+    // A thrown fetch (network blip, Worker killed) used to skip the release
+    // entirely. Only release when the row was never written, so a failure
+    // after a successful insert cannot hand stock back for an order that
+    // exists.
+    if (!inserted) await releaseStock(stockLine);
+    throw err;
   }
-  const [saved] = (await res.json()) as Record<string, unknown>[];
 
   const emailStatus = await notify(saved);
   saved.email_status = emailStatus;
